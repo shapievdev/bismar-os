@@ -1,0 +1,300 @@
+#######################################################################
+# BISMAR AI OS — GitLab CI
+#
+# Версии образов соответствуют VERSIONS.md (проверены 2026-10-19).
+# Тег latest запрещён — job lint:repo падает, если найдёт его.
+#######################################################################
+stages:
+  - lint
+  - test
+  - build
+  - verify
+
+variables:
+  GO_IMAGE: golang:1.26.2-alpine
+  NODE_IMAGE: node:24.22.0-alpine
+  PYTHON_IMAGE: python:3.12-slim-bookworm
+  GRADLE_IMAGE: gradle:9.2.0-jdk21
+  BUF_IMAGE: bufbuild/buf:1.74.0
+  TERRAFORM_IMAGE: hashicorp/terraform:1.16.6
+  HELM_IMAGE: alpine/helm:3.19.0
+  DOCKER_IMAGE: docker:28.6.0-cli
+  GOFLAGS: -buildvcs=false
+  GOMODCACHE: $CI_PROJECT_DIR/.cache/go-mod
+  PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
+  GRADLE_USER_HOME: $CI_PROJECT_DIR/.cache/gradle
+
+default:
+  interruptible: true
+  cache:
+    key: "$CI_COMMIT_REF_SLUG"
+    paths:
+      - .cache/
+
+#######################################################################
+# lint
+#######################################################################
+lint:repo:
+  stage: lint
+  image: alpine:3.22
+  before_script:
+    - apk add --no-cache bash git grep
+  script:
+    - bash scripts/lint-repo.sh
+
+lint:go:
+  stage: lint
+  image: $GO_IMAGE
+  before_script:
+    - apk add --no-cache bash git make
+  script:
+    - cd services
+    - test -z "$(gofmt -l .)" || { echo 'gofmt: нужно отформатировать:'; gofmt -l .; exit 1; }
+    - go vet ./...
+
+lint:golangci:
+  stage: lint
+  image: golangci/golangci-lint:v2.7.0
+  script:
+    - cd services && golangci-lint run --timeout 5m ./...
+  allow_failure: false
+
+lint:proto:
+  stage: lint
+  image: $BUF_IMAGE
+  script:
+    - cd proto
+    - buf lint
+    - buf format --diff --exit-code
+
+lint:proto-breaking:
+  stage: lint
+  image: $BUF_IMAGE
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - cd proto
+    - buf breaking --against "../.git#branch=$CI_DEFAULT_BRANCH,subdir=proto"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH
+
+lint:kotlin:
+  stage: lint
+  image: $GRADLE_IMAGE
+  script:
+    - cd flink-jobs && gradle --no-daemon ktlintCheck
+
+lint:python:
+  stage: lint
+  image: $PYTHON_IMAGE
+  before_script:
+    - pip install --quiet ruff==0.15.1
+  script:
+    - ruff check ml data/orchestration scripts
+    - ruff format --check ml data/orchestration scripts
+
+lint:ts:
+  stage: lint
+  image: $NODE_IMAGE
+  script:
+    - cd web
+    - npm ci --no-audit --no-fund
+    - npm run lint
+    - npm run typecheck
+
+lint:dbt:
+  stage: lint
+  image: $PYTHON_IMAGE
+  before_script:
+    - apt-get update -qq && apt-get install -yqq --no-install-recommends git
+    - pip install --quiet -r data/dbt/requirements.txt
+  script:
+    - cd data/dbt
+    - export DBT_PROFILES_DIR="$PWD"
+    # Пароли в CI не нужны: dbt parse не подключается к БД.
+    - export CLICKHOUSE_PASSWORD=ci CLICKHOUSE_HOST=localhost CLICKHOUSE_USER=ci
+    - export TRINO_HOST=localhost TRINO_USER=ci
+    - dbt deps
+    - dbt parse --target clickhouse --no-send-anonymous-usage-stats
+    - dbt parse --target trino --no-send-anonymous-usage-stats
+  artifacts:
+    paths:
+      - data/dbt/target/manifest.json
+    expire_in: 1 week
+
+lint:terraform:
+  stage: lint
+  image: $TERRAFORM_IMAGE
+  before_script:
+    - apk add --no-cache bash
+  script:
+    - terraform fmt -check -recursive infra/terraform
+    - cd infra/terraform/local && terraform init -backend=false -input=false && terraform validate
+    - cd ../cloud && terraform init -backend=false -input=false && terraform validate
+
+lint:contracts:
+  stage: lint
+  image: $PYTHON_IMAGE
+  needs: ["lint:dbt"]
+  before_script:
+    - pip install --quiet pyyaml==6.0.3 requests==2.33.0 jsonschema==4.26.0
+  script:
+    # Сверяет ODCS-контракты с dbt manifest. Schema Registry в CI недоступен —
+    # эта часть проверки запускается только в smoke-governance.
+    - python3 scripts/check-contracts.py --manifest data/dbt/target/manifest.json --strict --skip-schema-registry
+
+#######################################################################
+# test
+#######################################################################
+test:go:
+  stage: test
+  image: $GO_IMAGE
+  before_script:
+    - apk add --no-cache bash git gcc musl-dev
+  script:
+    - cd services && go test ./... -count=1 -race -coverprofile=coverage.out
+    - go tool cover -func=coverage.out | tail -1
+  coverage: '/total:\s+\(statements\)\s+(\d+\.\d+)%/'
+  artifacts:
+    reports:
+      junit: services/report.xml
+    expire_in: 1 week
+
+test:kotlin:
+  stage: test
+  image: $GRADLE_IMAGE
+  script:
+    - cd flink-jobs && gradle --no-daemon test
+  artifacts:
+    reports:
+      junit: flink-jobs/build/test-results/test/TEST-*.xml
+    expire_in: 1 week
+
+test:python:
+  stage: test
+  image: $PYTHON_IMAGE
+  before_script:
+    - pip install --quiet -r ml/requirements-dev.txt
+  script:
+    - pytest -q --junitxml=report.xml ml data/orchestration
+  artifacts:
+    reports:
+      junit: report.xml
+    expire_in: 1 week
+
+test:ts:
+  stage: test
+  image: $NODE_IMAGE
+  script:
+    - cd web
+    - npm ci --no-audit --no-fund
+    - npm test -- --run
+
+#######################################################################
+# build — образы
+#######################################################################
+.build-image: &build-image
+  stage: build
+  image: $DOCKER_IMAGE
+  services:
+    - docker:28.6.0-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build
+        --build-arg GO_VERSION=1.26.2-alpine
+        --build-arg SERVICE=$SERVICE
+        -f deploy/compose/images/go-service/Dockerfile
+        -t "$CI_REGISTRY_IMAGE/$SERVICE:$CI_COMMIT_SHORT_SHA"
+        -t "$CI_REGISTRY_IMAGE/$SERVICE:$CI_COMMIT_REF_SLUG"
+        .
+    - docker push --all-tags "$CI_REGISTRY_IMAGE/$SERVICE"
+
+build:api-gateway:
+  <<: *build-image
+  variables: { SERVICE: api-gateway }
+
+build:catalog-svc:
+  <<: *build-image
+  variables: { SERVICE: catalog-svc }
+
+build:orders-svc:
+  <<: *build-image
+  variables: { SERVICE: orders-svc }
+
+build:stock-svc:
+  <<: *build-image
+  variables: { SERVICE: stock-svc }
+
+build:workflows:
+  <<: *build-image
+  variables: { SERVICE: workflows }
+
+build:ai-directors-svc:
+  <<: *build-image
+  variables: { SERVICE: ai-directors-svc }
+
+build:loadgen:
+  <<: *build-image
+  variables: { SERVICE: loadgen }
+
+build:web:
+  stage: build
+  image: $DOCKER_IMAGE
+  services:
+    - docker:28.6.0-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build -f deploy/compose/images/web/Dockerfile
+        -t "$CI_REGISTRY_IMAGE/web:$CI_COMMIT_SHORT_SHA" .
+    - docker push "$CI_REGISTRY_IMAGE/web:$CI_COMMIT_SHORT_SHA"
+
+build:flink-jobs:
+  stage: build
+  image: $GRADLE_IMAGE
+  script:
+    - cd flink-jobs && gradle --no-daemon shadowJar
+  artifacts:
+    paths:
+      - flink-jobs/build/libs/*-all.jar
+    expire_in: 1 month
+
+#######################################################################
+# verify — манифесты и compose валидны
+#######################################################################
+verify:compose:
+  stage: verify
+  image: $DOCKER_IMAGE
+  script:
+    - cp .env.example .env
+    - docker compose --project-directory deploy/compose
+        -f deploy/compose/docker-compose.yml
+        --profile core --profile stream --profile lake
+        --profile ai --profile governance --profile ydb --profile mpp --profile gpu
+        config --quiet
+    - echo "✔ docker-compose.yml валиден на всех профилях"
+
+verify:helm:
+  stage: verify
+  image: $HELM_IMAGE
+  script:
+    - helm lint deploy/k8s/charts/go-service
+    - helm template bismar deploy/k8s/charts/go-service --values deploy/k8s/charts/go-service/values.yaml > /dev/null
+    - echo "✔ Helm-чарты валидны"
+
+verify:k8s-manifests:
+  stage: verify
+  image: alpine/k8s:1.35.0
+  script:
+    - kubectl apply --dry-run=client -R -f deploy/k8s/apps/
+    - for d in deploy/k8s/platform/*/; do
+        echo "--- $d";
+        kubectl apply --dry-run=client -R -f "$d" || exit 1;
+      done
+    - echo "✔ k8s-манифесты валидны"

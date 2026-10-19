@@ -1,0 +1,37 @@
+# секреты
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!deploy/compose/conf/**/*.key.example
+
+# сборка
+/services/bin/
+/web/node_modules/
+/web/.next/
+/web/out/
+/flink-jobs/build/
+/flink-jobs/.gradle/
+/data/dbt/target/
+/data/dbt/dbt_packages/
+/data/dbt/logs/
+__pycache__/
+*.py[cod]
+.venv/
+/ml/**/mlruns/
+/ml/feature_repo/data/
+/.cache/
+/.ruff_cache/
+/.pytest_cache/
+
+# terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
+# локальные артефакты
+/deploy/compose/.volumes/
+*.log
+.DS_Store

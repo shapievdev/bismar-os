@@ -1,0 +1,87 @@
+syntax = "proto3";
+
+package bismar.stock.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message StockLevel {
+  string sku = 1;
+  string warehouse_id = 2;
+  int64 quantity = 3;
+  int64 reserved = 4;
+  int64 available = 5;
+}
+
+enum MovementType {
+  MOVEMENT_TYPE_UNSPECIFIED = 0;
+  MOVEMENT_TYPE_RECEIPT = 1;
+  MOVEMENT_TYPE_RESERVE = 2;
+  MOVEMENT_TYPE_RELEASE = 3;
+  MOVEMENT_TYPE_SHIPMENT = 4;
+  MOVEMENT_TYPE_ADJUSTMENT = 5;
+}
+
+// Movement — запись журнала движений. Журнал живёт за интерфейсом:
+// реализация Postgres по умолчанию, YDB — в профиле ydb.
+message Movement {
+  string movement_id = 1;
+  string sku = 2;
+  string warehouse_id = 3;
+  MovementType movement_type = 4;
+  int64 quantity = 5;
+  string order_id = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+}
+
+message GetStockRequest {
+  repeated string skus = 1;
+  string warehouse_id = 2;
+}
+
+message GetStockResponse {
+  repeated StockLevel levels = 1;
+}
+
+message ReserveStockRequest {
+  string order_id = 1;
+  string warehouse_id = 2;
+  repeated ReserveLine lines = 3;
+  // Ключ идемпотентности: повторный вызов с тем же ключом не создаёт второй резерв.
+  string idempotency_key = 4;
+}
+
+message ReserveLine {
+  string sku = 1;
+  int64 quantity = 2;
+}
+
+message ReserveStockResponse {
+  bool reserved = 1;
+  repeated string insufficient_skus = 2;
+  string reservation_id = 3;
+}
+
+message ReleaseStockRequest {
+  string reservation_id = 1;
+}
+
+message ReleaseStockResponse {
+  bool released = 1;
+}
+
+message ListMovementsRequest {
+  string sku = 1;
+  string warehouse_id = 2;
+  int32 limit = 3;
+}
+
+message ListMovementsResponse {
+  repeated Movement movements = 1;
+}
+
+service StockService {
+  rpc GetStock(GetStockRequest) returns (GetStockResponse);
+  rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
+  rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
+  rpc ListMovements(ListMovementsRequest) returns (ListMovementsResponse);
+}

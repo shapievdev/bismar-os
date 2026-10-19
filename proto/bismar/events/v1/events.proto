@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+// Бизнес-события. Публикуются ТОЛЬКО через transactional outbox:
+// сервис пишет сериализованное сообщение в orders_outbox в той же транзакции,
+// что и бизнес-данные, а в Kafka его выносит Debezium Outbox Event Router.
+//
+// Формат — Protobuf, схемы регистрируются в Schema Registry с совместимостью
+// BACKWARD. Почему Protobuf, а CDC — Avro: docs/adr/0011-protobuf-events-avro-cdc.md
+package bismar.events.v1;
+
+import "bismar/common/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+// EventMeta — общая часть всех событий. event_id используется как ключ
+// дедупликации в ClickHouse (ReplacingMergeTree) и в Iceberg.
+message EventMeta {
+  string event_id = 1;
+  string event_type = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+  string producer = 4;
+  // trace_id из OpenTelemetry: позволяет связать событие с трейсом запроса.
+  string trace_id = 5;
+}
+
+message OrderEventItem {
+  string sku = 1;
+  string category = 2;
+  int64 quantity = 3;
+  bismar.common.v1.Money price = 4;
+  bismar.common.v1.Money cost = 5;
+}
+
+message OrderCreated {
+  EventMeta meta = 1;
+  string order_id = 2;
+  string customer_id = 3;
+  string manager_id = 4;
+  string region = 5;
+  string warehouse_id = 6;
+  bismar.common.v1.Money total = 7;
+  repeated OrderEventItem items = 8;
+}
+
+message OrderConfirmed {
+  EventMeta meta = 1;
+  string order_id = 2;
+  string customer_id = 3;
+  string approved_by = 4;
+  bismar.common.v1.Money total = 5;
+}
+
+message OrderCancelled {
+  EventMeta meta = 1;
+  string order_id = 2;
+  string customer_id = 3;
+  string reason = 4;
+}
+
+message StockReserved {
+  EventMeta meta = 1;
+  string reservation_id = 2;
+  string order_id = 3;
+  string warehouse_id = 4;
+  repeated StockReservedLine lines = 5;
+}
+
+message StockReservedLine {
+  string sku = 1;
+  int64 quantity = 2;
+  int64 available_after = 3;
+}
+
+// OrderEnriched — результат Flink-джобы order-enrichment:
+// заказ, дополненный данными клиента и товара из CDC-топиков.
+message OrderEnriched {
+  EventMeta meta = 1;
+  string order_id = 2;
+  string customer_id = 3;
+  string customer_name = 4;
+  string manager_id = 5;
+  string region = 6;
+  bismar.common.v1.Money total = 7;
+  repeated OrderEventItem items = 8;
+  // Категории всех позиций заказа — для агрегатов без повторного join-а.
+  repeated string categories = 9;
+}
+
+enum StockAlertKind {
+  STOCK_ALERT_KIND_UNSPECIFIED = 0;
+  // Резкое падение остатка за короткое окно.
+  STOCK_ALERT_KIND_SHARP_DROP = 1;
+  // Отрицательный остаток — всегда ошибка данных или учёта.
+  STOCK_ALERT_KIND_NEGATIVE = 2;
+  // «Закончится через N дней» по текущей скорости продаж.
+  STOCK_ALERT_KIND_RUNOUT_FORECAST = 3;
+}
+
+enum AlertSeverity {
+  ALERT_SEVERITY_UNSPECIFIED = 0;
+  ALERT_SEVERITY_INFO = 1;
+  ALERT_SEVERITY_WARNING = 2;
+  ALERT_SEVERITY_CRITICAL = 3;
+}
+
+// StockAlert — результат Flink-джобы stock-anomalies, топик alerts.stock.
+message StockAlert {
+  EventMeta meta = 1;
+  StockAlertKind kind = 2;
+  AlertSeverity severity = 3;
+  string sku = 4;
+  string warehouse_id = 5;
+  int64 quantity = 6;
+  // Для SHARP_DROP: на сколько упало за окно.
+  int64 delta = 7;
+  // Для RUNOUT_FORECAST: дней до нуля при текущей скорости продаж.
+  double days_to_runout = 8;
+  double sales_velocity_per_day = 9;
+  string message = 10;
+}
+
+// SalesAggregate — результат Flink-джобы sales-aggregates.
+message SalesAggregate {
+  EventMeta meta = 1;
+  google.protobuf.Timestamp window_start = 2;
+  google.protobuf.Timestamp window_end = 3;
+  string window_size = 4;
+  string category = 5;
+  string region = 6;
+  int64 orders_count = 7;
+  bismar.common.v1.Money revenue = 8;
+  bismar.common.v1.Money margin = 9;
+}

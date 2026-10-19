@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package bismar.orders.v1;
+
+import "bismar/common/v1/common.proto";
+import "google/protobuf/timestamp.proto";
+
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_NEW = 1;
+  ORDER_STATUS_RESERVED = 2;
+  ORDER_STATUS_AWAITING_APPROVAL = 3;
+  ORDER_STATUS_CONFIRMED = 4;
+  ORDER_STATUS_SHIPPED = 5;
+  ORDER_STATUS_CANCELLED = 6;
+}
+
+message OrderItem {
+  string sku = 1;
+  int64 quantity = 2;
+  bismar.common.v1.Money price = 3;
+  bismar.common.v1.Money cost = 4;
+}
+
+message Order {
+  string order_id = 1;
+  string customer_id = 2;
+  string manager_id = 3;
+  string region = 4;
+  string warehouse_id = 5;
+  OrderStatus status = 6;
+  bismar.common.v1.Money total = 7;
+  repeated OrderItem items = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+  // ID workflow в Temporal, который ведёт этот заказ.
+  string workflow_id = 11;
+}
+
+message CreateOrderRequest {
+  string customer_id = 1;
+  string warehouse_id = 2;
+  repeated CreateOrderLine lines = 3;
+  // Ключ идемпотентности от клиента: повторная отправка формы не создаёт второй заказ.
+  string idempotency_key = 4;
+}
+
+message CreateOrderLine {
+  string sku = 1;
+  int64 quantity = 2;
+}
+
+message CreateOrderResponse {
+  Order order = 1;
+  string workflow_id = 2;
+}
+
+message GetOrderRequest {
+  string order_id = 1;
+}
+
+message GetOrderResponse {
+  Order order = 1;
+}
+
+message ListOrdersRequest {
+  // Пустой customer_id — все клиенты, доступные пользователю.
+  string customer_id = 1;
+  OrderStatus status = 2;
+  bismar.common.v1.Page page = 3;
+}
+
+message ListOrdersResponse {
+  repeated Order orders = 1;
+  bismar.common.v1.PageInfo page_info = 2;
+}
+
+message ConfirmOrderRequest {
+  string order_id = 1;
+  string approved_by = 2;
+}
+
+message ConfirmOrderResponse {
+  Order order = 1;
+}
+
+message ApproveOrderRequest {
+  string order_id = 1;
+  string workflow_id = 2;
+  bool approved = 3;
+  string comment = 4;
+}
+
+message ApproveOrderResponse {
+  bool signal_sent = 1;
+}
+
+service OrderService {
+  rpc CreateOrder(CreateOrderRequest) returns (CreateOrderResponse);
+  rpc GetOrder(GetOrderRequest) returns (GetOrderResponse);
+  rpc ListOrders(ListOrdersRequest) returns (ListOrdersResponse);
+  // Вызывается activity Temporal после резерва и (при необходимости) одобрения.
+  rpc ConfirmOrder(ConfirmOrderRequest) returns (ConfirmOrderResponse);
+  // Вызывается из web: отправляет сигнал одобрения в workflow Temporal.
+  // Требует роль commercial_director — проверяется в api-gateway и в сервисе.
+  rpc ApproveOrder(ApproveOrderRequest) returns (ApproveOrderResponse);
+}

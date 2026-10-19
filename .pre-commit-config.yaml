@@ -1,0 +1,59 @@
+# pre-commit install
+minimum_pre_commit_version: "4.0.0"
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+        exclude: ^deploy/k8s/charts/.*/templates/
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: detect-private-key
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  - repo: local
+    hooks:
+      - id: no-latest-tag
+        name: запрет тега latest в образах
+        entry: scripts/lint-repo.sh
+        language: script
+        pass_filenames: false
+
+      - id: gofmt
+        name: gofmt
+        entry: bash -c 'cd services && test -z "$(gofmt -l .)"'
+        language: system
+        files: ^services/.*\.go$
+        pass_filenames: false
+
+      - id: go-vet
+        name: go vet
+        entry: bash -c 'cd services && go vet ./...'
+        language: system
+        files: ^services/.*\.go$
+        pass_filenames: false
+
+      - id: buf-lint
+        name: buf lint
+        entry: bash -c 'cd proto && ../scripts/buf.sh lint'
+        language: system
+        files: ^proto/.*\.proto$
+        pass_filenames: false
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.1
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.100.1
+    hooks:
+      - id: terraform_fmt

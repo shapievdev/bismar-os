@@ -1,0 +1,8 @@
+# Ключ совместимости — dbt-adapters: dbt-core 1.12.6 требует >=1.24.5,
+# а dbt-clickhouse 1.10.3 требует <1.25.0. Пересечение — 1.24.x.
+# Без жёсткого пина pip подтянет 1.25+ и dbt-clickhouse сломается.
+# Подробности: VERSIONS.md, решение №5.
+dbt-core==1.12.6
+dbt-adapters>=1.24.5,<1.25.0
+dbt-clickhouse==1.10.3
+dbt-trino==1.10.6

@@ -1,0 +1,11 @@
+version: v2
+modules:
+  - path: .
+    name: buf.build/bismar/aios
+lint:
+  use:
+    - STANDARD
+  disallow_comment_ignores: true
+breaking:
+  use:
+    - FILE

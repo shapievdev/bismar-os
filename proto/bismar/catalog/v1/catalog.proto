@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package bismar.catalog.v1;
+
+import "bismar/common/v1/common.proto";
+
+message Product {
+  string sku = 1;
+  string name = 2;
+  string category = 3;
+  bismar.common.v1.Money price = 4;
+  bismar.common.v1.Money cost = 5;
+  string unit = 6;
+  bool is_active = 7;
+}
+
+message GetProductRequest {
+  string sku = 1;
+}
+
+message GetProductResponse {
+  Product product = 1;
+}
+
+message ListProductsRequest {
+  string category = 1;
+  string name_query = 2;
+  bismar.common.v1.Page page = 3;
+}
+
+message ListProductsResponse {
+  repeated Product products = 1;
+  bismar.common.v1.PageInfo page_info = 2;
+}
+
+message GetPricesRequest {
+  repeated string skus = 1;
+  // Идентификатор клиента: по нему применяются спецусловия.
+  string customer_id = 2;
+}
+
+message GetPricesResponse {
+  map<string, bismar.common.v1.Money> prices = 1;
+}
+
+service CatalogService {
+  rpc GetProduct(GetProductRequest) returns (GetProductResponse);
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  rpc GetPrices(GetPricesRequest) returns (GetPricesResponse);
+}

@@ -1,0 +1,49 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - errorlint
+    - gocritic
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - sqlclosecheck
+    - unconvert
+    - wastedassign
+  settings:
+    revive:
+      rules:
+        - name: exported
+          disabled: false
+        - name: package-comments
+          disabled: false
+    gocritic:
+      enabled-tags: [diagnostic, style, performance]
+      disabled-checks: [whyNoLint, hugeParam]
+  exclusions:
+    rules:
+      # Сгенерированный код не правим.
+      - path: ^gen/
+        linters: [revive, gocritic, errorlint, misspell, staticcheck, unused, govet]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [pro.bismar/aios/services]
+  exclusions:
+    paths: [^gen/]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

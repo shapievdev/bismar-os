@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package bismar.common.v1;
+
+// Money — денежная сумма в минорных единицах (копейках), чтобы исключить
+// ошибки округления float. amount=123456, currency_code="RUB" => 1234,56 ₽.
+message Money {
+  int64 amount_minor = 1;
+  string currency_code = 2;
+}
+
+// Page — курсорная пагинация. Курсор непрозрачен для клиента.
+message Page {
+  int32 limit = 1;
+  string cursor = 2;
+}
+
+message PageInfo {
+  string next_cursor = 1;
+  bool has_more = 2;
+}
+
+// UserContext — то, что api-gateway извлекает из JWT Keycloak и пробрасывает
+// в доменные сервисы через gRPC-метаданные. Сервисы ему доверяют: до них
+// запрос доходит только через gateway (в k8s это закреплено AuthorizationPolicy).
+message UserContext {
+  string subject = 1;
+  string username = 2;
+  repeated string roles = 3;
+  string manager_id = 4;
+  string region = 5;
+}

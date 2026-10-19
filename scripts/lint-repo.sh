@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Проверки репозитория, которые нельзя выразить стандартными линтерами:
+#   1) запрет плавающих тегов образов (latest / без тега);
+#   2) запрет секретов в манифестах и коде.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+fail=0
+
+say() { printf '%s\n' "$*" >&2; }
+
+# ---------- 1. latest ----------
+latest_hits=$(grep -rnE '(image:[[:space:]]*[^#[:space:]]+:latest|FROM[[:space:]]+[^ ]+:latest|:latest["'"'"']?[[:space:]]*$)' \
+  --include='*.yml' --include='*.yaml' --include='*.tf' --include='Dockerfile*' \
+  --exclude-dir=.git --exclude-dir=node_modules . 2>/dev/null || true)
+if [[ -n "$latest_hits" ]]; then
+  say "✗ найден тег latest (запрещён правилом 2 ТЗ):"
+  say "$latest_hits"
+  fail=1
+fi
+
+# Образы вообще без тега в compose-файлах.
+untagged=$(grep -rnE '^[[:space:]]*image:[[:space:]]*[a-z0-9./-]+[[:space:]]*$' \
+  deploy/compose 2>/dev/null || true)
+if [[ -n "$untagged" ]]; then
+  say "✗ образ без тега:"
+  say "$untagged"
+  fail=1
+fi
+
+# ---------- 2. секреты ----------
+# В k8s-манифестах и terraform не должно быть литеральных паролей:
+# всё приходит из Vault через VaultStaticSecret.
+secret_hits=$(grep -rniE '(password|secret|token|api[_-]?key)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_.-]{8,}' \
+  deploy/k8s infra/terraform 2>/dev/null \
+  | grep -vE '(secretKeyRef|valueFrom|vaultAuthRef|secretName|_PASSWORD_FILE|existingSecret|description|variable |# )' \
+  | grep -vE '\.md:' || true)
+if [[ -n "$secret_hits" ]]; then
+  say "✗ похоже на секрет в манифесте (должен приходить из Vault):"
+  say "$secret_hits"
+  fail=1
+fi
+
+# .env не должен попадать в git.
+if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+  say "✗ .env попал под контроль версий"
+  fail=1
+fi
+
+[[ $fail -eq 0 ]] && echo "✔ lint-repo: тегов latest нет, секретов в манифестах нет"
+exit $fail

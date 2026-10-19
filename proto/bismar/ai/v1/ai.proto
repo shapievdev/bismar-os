@@ -1,0 +1,118 @@
+syntax = "proto3";
+
+package bismar.ai.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum DirectorKind {
+  DIRECTOR_KIND_UNSPECIFIED = 0;
+  DIRECTOR_KIND_COMMERCIAL = 1;
+  DIRECTOR_KIND_FINANCE = 2;
+  DIRECTOR_KIND_LOGISTICS = 3;
+}
+
+// KnowledgeRef — ссылка на документ базы знаний. Агент обязан возвращать её
+// для любого утверждения, взятого из регламента.
+message KnowledgeRef {
+  string document = 1;
+  string section = 2;
+  string excerpt = 3;
+  double score = 4;
+}
+
+// MetricRef — цифра, полученная из Cube. Хранится вместе с запросом,
+// чтобы ответ агента можно было проверить тем же запросом вручную.
+message MetricRef {
+  string measure = 1;
+  string value = 2;
+  string cube_query = 3;
+}
+
+message ToolCall {
+  string tool_name = 1;
+  string arguments_json = 2;
+  string result_json = 3;
+  int64 duration_ms = 4;
+}
+
+message AskRequest {
+  DirectorKind director = 1;
+  string question = 2;
+  // Продолжение диалога: пустой — новый разговор.
+  string conversation_id = 3;
+}
+
+message AskResponse {
+  string conversation_id = 1;
+  string answer = 2;
+  repeated MetricRef metrics = 3;
+  repeated KnowledgeRef knowledge = 4;
+  repeated ToolCall tool_calls = 5;
+  int64 input_tokens = 6;
+  int64 output_tokens = 7;
+  string model = 8;
+}
+
+enum ProposalStatus {
+  PROPOSAL_STATUS_UNSPECIFIED = 0;
+  PROPOSAL_STATUS_AWAITING_APPROVAL = 1;
+  PROPOSAL_STATUS_APPROVED = 2;
+  PROPOSAL_STATUS_REJECTED = 3;
+  PROPOSAL_STATUS_EXECUTED = 4;
+  PROPOSAL_STATUS_FAILED = 5;
+}
+
+// Proposal — предложение агента. Создаётся инструментом propose_action
+// и всегда требует одобрения человека: агент не выполняет изменяющие
+// действия самостоятельно.
+message Proposal {
+  string proposal_id = 1;
+  DirectorKind director = 2;
+  string action_type = 3;
+  string title = 4;
+  string rationale = 5;
+  string payload_json = 6;
+  ProposalStatus status = 7;
+  string workflow_id = 8;
+  repeated MetricRef metrics = 9;
+  repeated KnowledgeRef knowledge = 10;
+  google.protobuf.Timestamp created_at = 11;
+}
+
+message ListProposalsRequest {
+  DirectorKind director = 1;
+  ProposalStatus status = 2;
+  int32 limit = 3;
+}
+
+message ListProposalsResponse {
+  repeated Proposal proposals = 1;
+}
+
+message DecideProposalRequest {
+  string proposal_id = 1;
+  bool approved = 2;
+  string comment = 3;
+}
+
+message DecideProposalResponse {
+  Proposal proposal = 1;
+}
+
+message DailySummaryRequest {
+  DirectorKind director = 1;
+}
+
+message DailySummaryResponse {
+  string summary = 1;
+  repeated MetricRef metrics = 2;
+  repeated Proposal proposals = 3;
+}
+
+service AiDirectorService {
+  rpc Ask(AskRequest) returns (AskResponse);
+  rpc ListProposals(ListProposalsRequest) returns (ListProposalsResponse);
+  rpc DecideProposal(DecideProposalRequest) returns (DecideProposalResponse);
+  // Вызывается Temporal Schedule раз в сутки по каждому директору.
+  rpc DailySummary(DailySummaryRequest) returns (DailySummaryResponse);
+}

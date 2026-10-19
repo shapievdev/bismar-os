@@ -1,0 +1,53 @@
+name: bismar
+version: 1.0.0
+config-version: 2
+
+profile: bismar
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+
+target-path: target
+clean-targets: ["target", "dbt_packages"]
+
+require-dbt-version: [">=1.12.0", "<1.13.0"]
+
+vars:
+  # Горизонт оперативных витрин: ClickHouse держит 90 дней (TTL),
+  # вся история живёт в Iceberg.
+  hot_window_days: 90
+  # Регионы присутствия «Бисмар» — используются в тесте accepted_values.
+  regions: ["ЦФО", "СЗФО", "ЮФО", "ПФО", "УрФО", "СФО", "ДФО"]
+
+models:
+  bismar:
+    # ---- target clickhouse: оперативные витрины ----
+    staging:
+      +materialized: view
+      +schema: raw
+      +tags: ["clickhouse", "staging"]
+    marts:
+      +materialized: table
+      +schema: marts
+      +tags: ["clickhouse", "marts"]
+      +contract:
+        enforced: true
+    # ---- target trino: историчеcкие витрины по Iceberg ----
+    silver:
+      +materialized: table
+      +schema: silver
+      +tags: ["trino", "silver"]
+    gold:
+      +materialized: table
+      +schema: gold
+      +tags: ["trino", "gold"]
+      +contract:
+        enforced: true
+
+tests:
+  bismar:
+    +store_failures: true
+    +severity: error

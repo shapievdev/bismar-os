@@ -1,0 +1,23 @@
+version: v2
+# Локальные плагины, не remote: сборка воспроизводима и не зависит от доступности
+# buf.build. Версии плагинов закреплены в services/tools/tools.go и web/package.json.
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: pro.bismar/aios/services/gen
+plugins:
+  # Go: сообщения (protoc-gen-go v1.36.11)
+  - local: protoc-gen-go
+    out: ../services/gen
+    opt: paths=source_relative
+  # Go: ConnectRPC-обработчики и клиенты (protoc-gen-connect-go v1.21.1)
+  - local: protoc-gen-connect-go
+    out: ../services/gen
+    opt: paths=source_relative
+  # TypeScript для web (@bufbuild/protoc-gen-es, версия в web/package.json)
+  - local: ["npx", "--no-install", "protoc-gen-es"]
+    out: ../web/lib/gen
+    opt:
+      - target=ts
+      - import_extension=none
