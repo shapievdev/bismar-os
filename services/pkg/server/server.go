@@ -39,6 +39,10 @@ type Options struct {
 	Log             *slog.Logger
 	Health          *health.Registry
 	ShutdownTimeout time.Duration
+	// Middleware wraps the whole mux. Used by api-gateway for CORS; health
+	// probes go through it too, which is intentional — a probe that bypasses
+	// middleware can report healthy while real traffic fails.
+	Middleware func(http.Handler) http.Handler
 }
 
 // New builds the server and mounts health endpoints.
@@ -51,11 +55,16 @@ func New(opts Options) *Server {
 		opts.ShutdownTimeout = 15 * time.Second
 	}
 
+	var handler http.Handler = mux
+	if opts.Middleware != nil {
+		handler = opts.Middleware(handler)
+	}
+
 	return &Server{
 		mux: mux,
 		httpSrv: &http.Server{
 			Addr:    opts.Addr,
-			Handler: h2c.NewHandler(mux, &http2.Server{}),
+			Handler: h2c.NewHandler(handler, &http2.Server{}),
 			// Long read timeouts would break server-streaming RPCs; the write
 			// timeout is left open for the same reason. Idle connections are
 			// still reaped.

@@ -32,6 +32,11 @@ const (
 	OrderServiceListOrdersProcedure = "/bismar.orders.v1.OrderService/ListOrders"
 	// OrderServiceConfirmOrderProcedure is the procedure name of the OrderService's ConfirmOrder RPC.
 	OrderServiceConfirmOrderProcedure = "/bismar.orders.v1.OrderService/ConfirmOrder"
+	// OrderServiceSetOrderStatusProcedure is the procedure name of the OrderService's SetOrderStatus
+	// RPC.
+	OrderServiceSetOrderStatusProcedure = "/bismar.orders.v1.OrderService/SetOrderStatus"
+	// OrderServiceCancelOrderProcedure is the procedure name of the OrderService's CancelOrder RPC.
+	OrderServiceCancelOrderProcedure = "/bismar.orders.v1.OrderService/CancelOrder"
 	// OrderServiceApproveOrderProcedure is the procedure name of the OrderService's ApproveOrder RPC.
 	OrderServiceApproveOrderProcedure = "/bismar.orders.v1.OrderService/ApproveOrder"
 )
@@ -65,6 +70,20 @@ var (
 			Procedure:  OrderServiceConfirmOrderProcedure,
 		}
 	})
+	orderServiceSetOrderStatusSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("SetOrderStatus"),
+			Procedure:  OrderServiceSetOrderStatusProcedure,
+		}
+	})
+	orderServiceCancelOrderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("CancelOrder"),
+			Procedure:  OrderServiceCancelOrderProcedure,
+		}
+	})
 	orderServiceApproveOrderSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -81,6 +100,10 @@ type OrderServiceClient interface {
 	ListOrders(context.Context, *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error)
 	// Вызывается activity Temporal после резерва и (при необходимости) одобрения.
 	ConfirmOrder(context.Context, *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error)
+	// Вызывается activity Temporal при переводе заказа по статусам.
+	SetOrderStatus(context.Context, *v1.SetOrderStatusRequest) (*v1.SetOrderStatusResponse, error)
+	// Вызывается компенсирующей activity Temporal.
+	CancelOrder(context.Context, *v1.CancelOrderRequest) (*v1.CancelOrderResponse, error)
 	// Вызывается из web: отправляет сигнал одобрения в workflow Temporal.
 	// Требует роль commercial_director — проверяется в api-gateway и в сервисе.
 	ApproveOrder(context.Context, *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error)
@@ -99,6 +122,10 @@ type OrderServiceHandler interface {
 	ListOrders(context.Context, *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error)
 	// Вызывается activity Temporal после резерва и (при необходимости) одобрения.
 	ConfirmOrder(context.Context, *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error)
+	// Вызывается activity Temporal при переводе заказа по статусам.
+	SetOrderStatus(context.Context, *v1.SetOrderStatusRequest) (*v1.SetOrderStatusResponse, error)
+	// Вызывается компенсирующей activity Temporal.
+	CancelOrder(context.Context, *v1.CancelOrderRequest) (*v1.CancelOrderResponse, error)
 	// Вызывается из web: отправляет сигнал одобрения в workflow Temporal.
 	// Требует роль commercial_director — проверяется в api-gateway и в сервисе.
 	ApproveOrder(context.Context, *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error)
@@ -113,6 +140,8 @@ func RegisterOrderServiceHandler(server *connect.Server, svc OrderServiceHandler
 		connect.Method{Spec: orderServiceGetOrderSpec(), Handler: adapter.getOrder},
 		connect.Method{Spec: orderServiceListOrdersSpec(), Handler: adapter.listOrders},
 		connect.Method{Spec: orderServiceConfirmOrderSpec(), Handler: adapter.confirmOrder},
+		connect.Method{Spec: orderServiceSetOrderStatusSpec(), Handler: adapter.setOrderStatus},
+		connect.Method{Spec: orderServiceCancelOrderSpec(), Handler: adapter.cancelOrder},
 		connect.Method{Spec: orderServiceApproveOrderSpec(), Handler: adapter.approveOrder},
 	)
 }
@@ -134,6 +163,14 @@ func (UnimplementedOrderServiceHandler) ListOrders(context.Context, *v1.ListOrde
 
 func (UnimplementedOrderServiceHandler) ConfirmOrder(context.Context, *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.ConfirmOrder is not implemented")
+}
+
+func (UnimplementedOrderServiceHandler) SetOrderStatus(context.Context, *v1.SetOrderStatusRequest) (*v1.SetOrderStatusResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.SetOrderStatus is not implemented")
+}
+
+func (UnimplementedOrderServiceHandler) CancelOrder(context.Context, *v1.CancelOrderRequest) (*v1.CancelOrderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.CancelOrder is not implemented")
 }
 
 func (UnimplementedOrderServiceHandler) ApproveOrder(context.Context, *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error) {
@@ -171,6 +208,22 @@ func (c *orderServiceClient) ListOrders(ctx context.Context, req *v1.ListOrdersR
 func (c *orderServiceClient) ConfirmOrder(ctx context.Context, req *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error) {
 	var res v1.ConfirmOrderResponse
 	if err := c.client.CallUnary(ctx, orderServiceConfirmOrderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orderServiceClient) SetOrderStatus(ctx context.Context, req *v1.SetOrderStatusRequest) (*v1.SetOrderStatusResponse, error) {
+	var res v1.SetOrderStatusResponse
+	if err := c.client.CallUnary(ctx, orderServiceSetOrderStatusSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orderServiceClient) CancelOrder(ctx context.Context, req *v1.CancelOrderRequest) (*v1.CancelOrderResponse, error) {
+	var res v1.CancelOrderResponse
+	if err := c.client.CallUnary(ctx, orderServiceCancelOrderSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -228,6 +281,30 @@ func (h orderServiceHandler) confirmOrder(ctx context.Context, _ connect.Spec, s
 		return err
 	}
 	res, err := h.svc.ConfirmOrder(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orderServiceHandler) setOrderStatus(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetOrderStatusRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetOrderStatus(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orderServiceHandler) cancelOrder(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CancelOrderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CancelOrder(ctx, &req)
 	if err != nil {
 		return err
 	}

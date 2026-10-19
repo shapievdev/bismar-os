@@ -747,6 +747,217 @@ func (x *ConfirmOrderResponse) GetOrder() *Order {
 	return nil
 }
 
+// Вызывается только активностями Temporal: перевод заказа по статусам,
+// чтобы веб показывал состояние без обращения к Temporal.
+type SetOrderStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OrderId       string                 `protobuf:"bytes,1,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
+	CustomerId    string                 `protobuf:"bytes,2,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	Status        OrderStatus            `protobuf:"varint,3,opt,name=status,proto3,enum=bismar.orders.v1.OrderStatus" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetOrderStatusRequest) Reset() {
+	*x = SetOrderStatusRequest{}
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetOrderStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetOrderStatusRequest) ProtoMessage() {}
+
+func (x *SetOrderStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetOrderStatusRequest.ProtoReflect.Descriptor instead.
+func (*SetOrderStatusRequest) Descriptor() ([]byte, []int) {
+	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SetOrderStatusRequest) GetOrderId() string {
+	if x != nil {
+		return x.OrderId
+	}
+	return ""
+}
+
+func (x *SetOrderStatusRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *SetOrderStatusRequest) GetStatus() OrderStatus {
+	if x != nil {
+		return x.Status
+	}
+	return OrderStatus_ORDER_STATUS_UNSPECIFIED
+}
+
+type SetOrderStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Order         *Order                 `protobuf:"bytes,1,opt,name=order,proto3" json:"order,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetOrderStatusResponse) Reset() {
+	*x = SetOrderStatusResponse{}
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetOrderStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetOrderStatusResponse) ProtoMessage() {}
+
+func (x *SetOrderStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetOrderStatusResponse.ProtoReflect.Descriptor instead.
+func (*SetOrderStatusResponse) Descriptor() ([]byte, []int) {
+	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *SetOrderStatusResponse) GetOrder() *Order {
+	if x != nil {
+		return x.Order
+	}
+	return nil
+}
+
+// Вызывается компенсирующей активностью Temporal.
+type CancelOrderRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OrderId       string                 `protobuf:"bytes,1,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
+	CustomerId    string                 `protobuf:"bytes,2,opt,name=customer_id,json=customerId,proto3" json:"customer_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelOrderRequest) Reset() {
+	*x = CancelOrderRequest{}
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelOrderRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelOrderRequest) ProtoMessage() {}
+
+func (x *CancelOrderRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelOrderRequest.ProtoReflect.Descriptor instead.
+func (*CancelOrderRequest) Descriptor() ([]byte, []int) {
+	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *CancelOrderRequest) GetOrderId() string {
+	if x != nil {
+		return x.OrderId
+	}
+	return ""
+}
+
+func (x *CancelOrderRequest) GetCustomerId() string {
+	if x != nil {
+		return x.CustomerId
+	}
+	return ""
+}
+
+func (x *CancelOrderRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type CancelOrderResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Order         *Order                 `protobuf:"bytes,1,opt,name=order,proto3" json:"order,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelOrderResponse) Reset() {
+	*x = CancelOrderResponse{}
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelOrderResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelOrderResponse) ProtoMessage() {}
+
+func (x *CancelOrderResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelOrderResponse.ProtoReflect.Descriptor instead.
+func (*CancelOrderResponse) Descriptor() ([]byte, []int) {
+	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *CancelOrderResponse) GetOrder() *Order {
+	if x != nil {
+		return x.Order
+	}
+	return nil
+}
+
 type ApproveOrderRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	OrderId       string                 `protobuf:"bytes,1,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
@@ -759,7 +970,7 @@ type ApproveOrderRequest struct {
 
 func (x *ApproveOrderRequest) Reset() {
 	*x = ApproveOrderRequest{}
-	mi := &file_bismar_orders_v1_orders_proto_msgTypes[11]
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -771,7 +982,7 @@ func (x *ApproveOrderRequest) String() string {
 func (*ApproveOrderRequest) ProtoMessage() {}
 
 func (x *ApproveOrderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_bismar_orders_v1_orders_proto_msgTypes[11]
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -784,7 +995,7 @@ func (x *ApproveOrderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveOrderRequest.ProtoReflect.Descriptor instead.
 func (*ApproveOrderRequest) Descriptor() ([]byte, []int) {
-	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{11}
+	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ApproveOrderRequest) GetOrderId() string {
@@ -824,7 +1035,7 @@ type ApproveOrderResponse struct {
 
 func (x *ApproveOrderResponse) Reset() {
 	*x = ApproveOrderResponse{}
-	mi := &file_bismar_orders_v1_orders_proto_msgTypes[12]
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -836,7 +1047,7 @@ func (x *ApproveOrderResponse) String() string {
 func (*ApproveOrderResponse) ProtoMessage() {}
 
 func (x *ApproveOrderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_bismar_orders_v1_orders_proto_msgTypes[12]
+	mi := &file_bismar_orders_v1_orders_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -849,7 +1060,7 @@ func (x *ApproveOrderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveOrderResponse.ProtoReflect.Descriptor instead.
 func (*ApproveOrderResponse) Descriptor() ([]byte, []int) {
-	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{12}
+	return file_bismar_orders_v1_orders_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ApproveOrderResponse) GetSignalSent() bool {
@@ -917,6 +1128,20 @@ const file_bismar_orders_v1_orders_proto_rawDesc = "" +
 	"\vapproved_by\x18\x02 \x01(\tR\n" +
 	"approvedBy\"E\n" +
 	"\x14ConfirmOrderResponse\x12-\n" +
+	"\x05order\x18\x01 \x01(\v2\x17.bismar.orders.v1.OrderR\x05order\"\x8a\x01\n" +
+	"\x15SetOrderStatusRequest\x12\x19\n" +
+	"\border_id\x18\x01 \x01(\tR\aorderId\x12\x1f\n" +
+	"\vcustomer_id\x18\x02 \x01(\tR\n" +
+	"customerId\x125\n" +
+	"\x06status\x18\x03 \x01(\x0e2\x1d.bismar.orders.v1.OrderStatusR\x06status\"G\n" +
+	"\x16SetOrderStatusResponse\x12-\n" +
+	"\x05order\x18\x01 \x01(\v2\x17.bismar.orders.v1.OrderR\x05order\"h\n" +
+	"\x12CancelOrderRequest\x12\x19\n" +
+	"\border_id\x18\x01 \x01(\tR\aorderId\x12\x1f\n" +
+	"\vcustomer_id\x18\x02 \x01(\tR\n" +
+	"customerId\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"D\n" +
+	"\x13CancelOrderResponse\x12-\n" +
 	"\x05order\x18\x01 \x01(\v2\x17.bismar.orders.v1.OrderR\x05order\"\x87\x01\n" +
 	"\x13ApproveOrderRequest\x12\x19\n" +
 	"\border_id\x18\x01 \x01(\tR\aorderId\x12\x1f\n" +
@@ -934,13 +1159,15 @@ const file_bismar_orders_v1_orders_proto_rawDesc = "" +
 	"\x1eORDER_STATUS_AWAITING_APPROVAL\x10\x03\x12\x1a\n" +
 	"\x16ORDER_STATUS_CONFIRMED\x10\x04\x12\x18\n" +
 	"\x14ORDER_STATUS_SHIPPED\x10\x05\x12\x1a\n" +
-	"\x16ORDER_STATUS_CANCELLED\x10\x062\xd4\x03\n" +
+	"\x16ORDER_STATUS_CANCELLED\x10\x062\x95\x05\n" +
 	"\fOrderService\x12Z\n" +
 	"\vCreateOrder\x12$.bismar.orders.v1.CreateOrderRequest\x1a%.bismar.orders.v1.CreateOrderResponse\x12Q\n" +
 	"\bGetOrder\x12!.bismar.orders.v1.GetOrderRequest\x1a\".bismar.orders.v1.GetOrderResponse\x12W\n" +
 	"\n" +
 	"ListOrders\x12#.bismar.orders.v1.ListOrdersRequest\x1a$.bismar.orders.v1.ListOrdersResponse\x12]\n" +
-	"\fConfirmOrder\x12%.bismar.orders.v1.ConfirmOrderRequest\x1a&.bismar.orders.v1.ConfirmOrderResponse\x12]\n" +
+	"\fConfirmOrder\x12%.bismar.orders.v1.ConfirmOrderRequest\x1a&.bismar.orders.v1.ConfirmOrderResponse\x12c\n" +
+	"\x0eSetOrderStatus\x12'.bismar.orders.v1.SetOrderStatusRequest\x1a(.bismar.orders.v1.SetOrderStatusResponse\x12Z\n" +
+	"\vCancelOrder\x12$.bismar.orders.v1.CancelOrderRequest\x1a%.bismar.orders.v1.CancelOrderResponse\x12]\n" +
 	"\fApproveOrder\x12%.bismar.orders.v1.ApproveOrderRequest\x1a&.bismar.orders.v1.ApproveOrderResponseB\xbd\x01\n" +
 	"\x14com.bismar.orders.v1B\vOrdersProtoP\x01Z6pro.bismar/aios/services/gen/bismar/orders/v1;ordersv1\xa2\x02\x03BOX\xaa\x02\x10Bismar.Orders.V1\xca\x02\x10Bismar\\Orders\\V1\xe2\x02\x1cBismar\\Orders\\V1\\GPBMetadata\xea\x02\x12Bismar::Orders::V1b\x06proto3"
 
@@ -957,58 +1184,69 @@ func file_bismar_orders_v1_orders_proto_rawDescGZIP() []byte {
 }
 
 var file_bismar_orders_v1_orders_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_bismar_orders_v1_orders_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
+var file_bismar_orders_v1_orders_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_bismar_orders_v1_orders_proto_goTypes = []any{
-	(OrderStatus)(0),              // 0: bismar.orders.v1.OrderStatus
-	(*OrderItem)(nil),             // 1: bismar.orders.v1.OrderItem
-	(*Order)(nil),                 // 2: bismar.orders.v1.Order
-	(*CreateOrderRequest)(nil),    // 3: bismar.orders.v1.CreateOrderRequest
-	(*CreateOrderLine)(nil),       // 4: bismar.orders.v1.CreateOrderLine
-	(*CreateOrderResponse)(nil),   // 5: bismar.orders.v1.CreateOrderResponse
-	(*GetOrderRequest)(nil),       // 6: bismar.orders.v1.GetOrderRequest
-	(*GetOrderResponse)(nil),      // 7: bismar.orders.v1.GetOrderResponse
-	(*ListOrdersRequest)(nil),     // 8: bismar.orders.v1.ListOrdersRequest
-	(*ListOrdersResponse)(nil),    // 9: bismar.orders.v1.ListOrdersResponse
-	(*ConfirmOrderRequest)(nil),   // 10: bismar.orders.v1.ConfirmOrderRequest
-	(*ConfirmOrderResponse)(nil),  // 11: bismar.orders.v1.ConfirmOrderResponse
-	(*ApproveOrderRequest)(nil),   // 12: bismar.orders.v1.ApproveOrderRequest
-	(*ApproveOrderResponse)(nil),  // 13: bismar.orders.v1.ApproveOrderResponse
-	(*v1.Money)(nil),              // 14: bismar.common.v1.Money
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
-	(*v1.Page)(nil),               // 16: bismar.common.v1.Page
-	(*v1.PageInfo)(nil),           // 17: bismar.common.v1.PageInfo
+	(OrderStatus)(0),               // 0: bismar.orders.v1.OrderStatus
+	(*OrderItem)(nil),              // 1: bismar.orders.v1.OrderItem
+	(*Order)(nil),                  // 2: bismar.orders.v1.Order
+	(*CreateOrderRequest)(nil),     // 3: bismar.orders.v1.CreateOrderRequest
+	(*CreateOrderLine)(nil),        // 4: bismar.orders.v1.CreateOrderLine
+	(*CreateOrderResponse)(nil),    // 5: bismar.orders.v1.CreateOrderResponse
+	(*GetOrderRequest)(nil),        // 6: bismar.orders.v1.GetOrderRequest
+	(*GetOrderResponse)(nil),       // 7: bismar.orders.v1.GetOrderResponse
+	(*ListOrdersRequest)(nil),      // 8: bismar.orders.v1.ListOrdersRequest
+	(*ListOrdersResponse)(nil),     // 9: bismar.orders.v1.ListOrdersResponse
+	(*ConfirmOrderRequest)(nil),    // 10: bismar.orders.v1.ConfirmOrderRequest
+	(*ConfirmOrderResponse)(nil),   // 11: bismar.orders.v1.ConfirmOrderResponse
+	(*SetOrderStatusRequest)(nil),  // 12: bismar.orders.v1.SetOrderStatusRequest
+	(*SetOrderStatusResponse)(nil), // 13: bismar.orders.v1.SetOrderStatusResponse
+	(*CancelOrderRequest)(nil),     // 14: bismar.orders.v1.CancelOrderRequest
+	(*CancelOrderResponse)(nil),    // 15: bismar.orders.v1.CancelOrderResponse
+	(*ApproveOrderRequest)(nil),    // 16: bismar.orders.v1.ApproveOrderRequest
+	(*ApproveOrderResponse)(nil),   // 17: bismar.orders.v1.ApproveOrderResponse
+	(*v1.Money)(nil),               // 18: bismar.common.v1.Money
+	(*timestamppb.Timestamp)(nil),  // 19: google.protobuf.Timestamp
+	(*v1.Page)(nil),                // 20: bismar.common.v1.Page
+	(*v1.PageInfo)(nil),            // 21: bismar.common.v1.PageInfo
 }
 var file_bismar_orders_v1_orders_proto_depIdxs = []int32{
-	14, // 0: bismar.orders.v1.OrderItem.price:type_name -> bismar.common.v1.Money
-	14, // 1: bismar.orders.v1.OrderItem.cost:type_name -> bismar.common.v1.Money
+	18, // 0: bismar.orders.v1.OrderItem.price:type_name -> bismar.common.v1.Money
+	18, // 1: bismar.orders.v1.OrderItem.cost:type_name -> bismar.common.v1.Money
 	0,  // 2: bismar.orders.v1.Order.status:type_name -> bismar.orders.v1.OrderStatus
-	14, // 3: bismar.orders.v1.Order.total:type_name -> bismar.common.v1.Money
+	18, // 3: bismar.orders.v1.Order.total:type_name -> bismar.common.v1.Money
 	1,  // 4: bismar.orders.v1.Order.items:type_name -> bismar.orders.v1.OrderItem
-	15, // 5: bismar.orders.v1.Order.created_at:type_name -> google.protobuf.Timestamp
-	15, // 6: bismar.orders.v1.Order.updated_at:type_name -> google.protobuf.Timestamp
+	19, // 5: bismar.orders.v1.Order.created_at:type_name -> google.protobuf.Timestamp
+	19, // 6: bismar.orders.v1.Order.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 7: bismar.orders.v1.CreateOrderRequest.lines:type_name -> bismar.orders.v1.CreateOrderLine
 	2,  // 8: bismar.orders.v1.CreateOrderResponse.order:type_name -> bismar.orders.v1.Order
 	2,  // 9: bismar.orders.v1.GetOrderResponse.order:type_name -> bismar.orders.v1.Order
 	0,  // 10: bismar.orders.v1.ListOrdersRequest.status:type_name -> bismar.orders.v1.OrderStatus
-	16, // 11: bismar.orders.v1.ListOrdersRequest.page:type_name -> bismar.common.v1.Page
+	20, // 11: bismar.orders.v1.ListOrdersRequest.page:type_name -> bismar.common.v1.Page
 	2,  // 12: bismar.orders.v1.ListOrdersResponse.orders:type_name -> bismar.orders.v1.Order
-	17, // 13: bismar.orders.v1.ListOrdersResponse.page_info:type_name -> bismar.common.v1.PageInfo
+	21, // 13: bismar.orders.v1.ListOrdersResponse.page_info:type_name -> bismar.common.v1.PageInfo
 	2,  // 14: bismar.orders.v1.ConfirmOrderResponse.order:type_name -> bismar.orders.v1.Order
-	3,  // 15: bismar.orders.v1.OrderService.CreateOrder:input_type -> bismar.orders.v1.CreateOrderRequest
-	6,  // 16: bismar.orders.v1.OrderService.GetOrder:input_type -> bismar.orders.v1.GetOrderRequest
-	8,  // 17: bismar.orders.v1.OrderService.ListOrders:input_type -> bismar.orders.v1.ListOrdersRequest
-	10, // 18: bismar.orders.v1.OrderService.ConfirmOrder:input_type -> bismar.orders.v1.ConfirmOrderRequest
-	12, // 19: bismar.orders.v1.OrderService.ApproveOrder:input_type -> bismar.orders.v1.ApproveOrderRequest
-	5,  // 20: bismar.orders.v1.OrderService.CreateOrder:output_type -> bismar.orders.v1.CreateOrderResponse
-	7,  // 21: bismar.orders.v1.OrderService.GetOrder:output_type -> bismar.orders.v1.GetOrderResponse
-	9,  // 22: bismar.orders.v1.OrderService.ListOrders:output_type -> bismar.orders.v1.ListOrdersResponse
-	11, // 23: bismar.orders.v1.OrderService.ConfirmOrder:output_type -> bismar.orders.v1.ConfirmOrderResponse
-	13, // 24: bismar.orders.v1.OrderService.ApproveOrder:output_type -> bismar.orders.v1.ApproveOrderResponse
-	20, // [20:25] is the sub-list for method output_type
-	15, // [15:20] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	0,  // 15: bismar.orders.v1.SetOrderStatusRequest.status:type_name -> bismar.orders.v1.OrderStatus
+	2,  // 16: bismar.orders.v1.SetOrderStatusResponse.order:type_name -> bismar.orders.v1.Order
+	2,  // 17: bismar.orders.v1.CancelOrderResponse.order:type_name -> bismar.orders.v1.Order
+	3,  // 18: bismar.orders.v1.OrderService.CreateOrder:input_type -> bismar.orders.v1.CreateOrderRequest
+	6,  // 19: bismar.orders.v1.OrderService.GetOrder:input_type -> bismar.orders.v1.GetOrderRequest
+	8,  // 20: bismar.orders.v1.OrderService.ListOrders:input_type -> bismar.orders.v1.ListOrdersRequest
+	10, // 21: bismar.orders.v1.OrderService.ConfirmOrder:input_type -> bismar.orders.v1.ConfirmOrderRequest
+	12, // 22: bismar.orders.v1.OrderService.SetOrderStatus:input_type -> bismar.orders.v1.SetOrderStatusRequest
+	14, // 23: bismar.orders.v1.OrderService.CancelOrder:input_type -> bismar.orders.v1.CancelOrderRequest
+	16, // 24: bismar.orders.v1.OrderService.ApproveOrder:input_type -> bismar.orders.v1.ApproveOrderRequest
+	5,  // 25: bismar.orders.v1.OrderService.CreateOrder:output_type -> bismar.orders.v1.CreateOrderResponse
+	7,  // 26: bismar.orders.v1.OrderService.GetOrder:output_type -> bismar.orders.v1.GetOrderResponse
+	9,  // 27: bismar.orders.v1.OrderService.ListOrders:output_type -> bismar.orders.v1.ListOrdersResponse
+	11, // 28: bismar.orders.v1.OrderService.ConfirmOrder:output_type -> bismar.orders.v1.ConfirmOrderResponse
+	13, // 29: bismar.orders.v1.OrderService.SetOrderStatus:output_type -> bismar.orders.v1.SetOrderStatusResponse
+	15, // 30: bismar.orders.v1.OrderService.CancelOrder:output_type -> bismar.orders.v1.CancelOrderResponse
+	17, // 31: bismar.orders.v1.OrderService.ApproveOrder:output_type -> bismar.orders.v1.ApproveOrderResponse
+	25, // [25:32] is the sub-list for method output_type
+	18, // [18:25] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_bismar_orders_v1_orders_proto_init() }
@@ -1022,7 +1260,7 @@ func file_bismar_orders_v1_orders_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bismar_orders_v1_orders_proto_rawDesc), len(file_bismar_orders_v1_orders_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   13,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

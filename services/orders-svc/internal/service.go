@@ -523,3 +523,83 @@ func statusToString(s ordersv1.OrderStatus) string {
 		return ""
 	}
 }
+
+// SetOrderStatus moves an order through its lifecycle.
+//
+// Only Temporal activities call it, which is why there is no role check beyond
+// the propagated user context: the workflow already ran the authorization when
+// the order was created, and the status machine itself is validated by the
+// CHECK constraint in the schema.
+func (s *Service) SetOrderStatus(
+	ctx context.Context,
+	req *ordersv1.SetOrderStatusRequest,
+) (*ordersv1.SetOrderStatusResponse, error) {
+	if req.GetOrderId() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "order_id is required")
+	}
+	status := statusToString(req.GetStatus())
+	if status == "" {
+		return nil, connect.Errorf(connect.CodeInvalidArgument,
+			"status %s is not a valid order status", req.GetStatus())
+	}
+
+	customerID := req.GetCustomerId()
+	if customerID == "" {
+		existing, err := s.store.GetOrder(ctx, "", req.GetOrderId())
+		if err != nil {
+			return nil, connect.Errorf(connect.CodeNotFound,
+				"order %s not found", req.GetOrderId()).WithCause(err)
+		}
+		customerID = existing.CustomerID
+	}
+
+	if err := s.store.SetStatus(ctx, customerID, req.GetOrderId(), status); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, connect.Errorf(connect.CodeNotFound,
+				"order %s not found", req.GetOrderId()).WithCause(err)
+		}
+		return nil, err
+	}
+
+	order, err := s.store.GetOrder(ctx, customerID, req.GetOrderId())
+	if err != nil {
+		return nil, err
+	}
+	return &ordersv1.SetOrderStatusResponse{Order: toProtoOrder(order)}, nil
+}
+
+// CancelOrder cancels an order and emits OrderCancelled through the outbox.
+// Called by the compensating Temporal activity.
+func (s *Service) CancelOrder(
+	ctx context.Context,
+	req *ordersv1.CancelOrderRequest,
+) (*ordersv1.CancelOrderResponse, error) {
+	if req.GetOrderId() == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "order_id is required")
+	}
+
+	existing, err := s.store.GetOrder(ctx, req.GetCustomerId(), req.GetOrderId())
+	if errors.Is(err, ErrNotFound) {
+		return nil, connect.Errorf(connect.CodeNotFound,
+			"order %s not found", req.GetOrderId()).WithCause(err)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	// Idempotent: compensation may run more than once, and a second
+	// OrderCancelled event would show up as a duplicate in the marts.
+	if existing.Status == StatusCancelled {
+		return &ordersv1.CancelOrderResponse{Order: toProtoOrder(existing)}, nil
+	}
+
+	if err := s.store.Cancel(ctx, existing.CustomerID, req.GetOrderId(), req.GetReason()); err != nil {
+		return nil, err
+	}
+
+	order, err := s.store.GetOrder(ctx, existing.CustomerID, req.GetOrderId())
+	if err != nil {
+		return nil, err
+	}
+	return &ordersv1.CancelOrderResponse{Order: toProtoOrder(order)}, nil
+}
