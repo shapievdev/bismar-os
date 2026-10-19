@@ -1236,7 +1236,7 @@ services:
       SEED_WAREHOUSES: "3"
       SEED_HISTORY_YEARS: "2"
       SEED_SEED: "20261019"
-    command: ["python", "-m", "scripts.seed"]
+    command: ["python", "/app/scripts/seed.py"]
     volumes:
       - ../../scripts:/app/scripts:ro
     mem_limit: 512m

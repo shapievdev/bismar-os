@@ -84,7 +84,7 @@ make smoke-all                               # сквозной сценарий
 
 | Профиль | Что добавляет | RAM (суммарно) | Диск |
 |---|---|---|---|
-| `core` | Citus (2 узла), Valkey, SeaweedFS, Kafka, Schema Registry, Kafka Connect + Debezium, Kafka UI, ClickHouse, Keycloak, Temporal + UI, 5 Go-сервисов, web, Cube + Cube Store, OTel Collector, VictoriaMetrics + vmagent, Grafana, Loki, Tempo, GlitchTip | **~13 ГБ** | ~18 ГБ |
+| `core` | Citus (2 узла), Valkey, SeaweedFS, Kafka, Schema Registry, Kafka Connect + Debezium, Kafka UI, ClickHouse, Keycloak, Temporal + UI, 5 Go-сервисов, web, Cube + Cube Store, OTel Collector, VictoriaMetrics + vmagent, Grafana, Loki, Tempo, GlitchTip — 23 постоянных контейнера | **13,5 ГБ** | ~18 ГБ |
 | `stream` | Flink JobManager + TaskManager, 3 джобы | ~16 ГБ | ~22 ГБ |
 | `lake` | Lakekeeper, Trino, Spark master + worker, Dagster | ~22 ГБ | ~34 ГБ |
 | `ai` | LiteLLM, Qdrant, MLflow, demand-forecast, ai-directors-svc, knowledge-indexer | ~16 ГБ (поверх `core`) | ~24 ГБ |
@@ -94,8 +94,15 @@ make smoke-all                               # сквозной сценарий
 | `mpp` | Apache Cloudberry single-node | ~17 ГБ (поверх `core`) | ~28 ГБ |
 | `up-all` | core + stream + lake + ai + governance + ydb | **~30 ГБ** | ~60 ГБ |
 
-У каждого контейнера задан `mem_limit` — цифры выше это сумма лимитов, а не фактическое
-потребление в покое (в покое обычно на 30–40 % меньше).
+У каждого контейнера задан `mem_limit` — цифры выше это **сумма лимитов**, а не фактическое
+потребление в покое (в покое обычно на 30–40 % меньше). Проверить фактическое:
+`docker stats --no-stream`.
+
+Сверх этого при старте профиля `core` последовательно выполняются одноразовые
+контейнеры инициализации (регистрация воркера Citus, миграции goose, создание
+топиков, регистрация схем и коннекторов, DDL ClickHouse, схема Temporal,
+шаблон realm Keycloak) — суммарно до 2,2 ГБ, но они работают по очереди
+и завершаются, поэтому пика не создают.
 
 **На 16 ГБ RAM одновременно живут только `core`, либо `core`+`stream`.** Для `lake`,
 `governance` и `ai` поднимайте профили по очереди: `make down && make up-lake`.
@@ -155,9 +162,17 @@ Realm `bismar`, пароль у всех — `KEYCLOAK_DEMO_PASSWORD` (по ум
 | `manager2` | `sales_manager` | `MGR-002` | `СЗФО` |
 | `warehouse1` | `warehouse` | — | `ЦФО` |
 | `analyst1` | `analyst` | — | — |
+| `admin-user` | `admin` | — | — |
+
+Плюс три сервисные учётки AI-директоров — `svc-commercial-director`,
+`svc-finance-director`, `svc-logistics-director`. У каждой своя роль и свой
+`region`, поэтому агент видит ровно то, что видит соответствующий директор,
+и не больше.
 
 Row-level security в Cube строится ровно по этим атрибутам: `sales_manager` видит
-только своих клиентов, региональные роли — только свой регион.
+только своих клиентов, региональные роли — только свой регион. `smoke-core`
+проверяет это с двух сторон: что менеджер видит только `MGR-001` и что прямой
+запрос по чужому `manager_id` возвращает ноль, а не чужие цифры.
 
 ---
 
