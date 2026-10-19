@@ -1,0 +1,148 @@
+cubes:
+  - name: sales
+    description: >
+      Продажи: выручка, число заказов, средний чек, маржа.
+      Источник — витрина marts.fct_sales_daily, которую собирает dbt.
+      Cube не агрегирует сырые таблицы сам: витрина существует именно затем,
+      чтобы цифра не зависела от того, кто её спросил.
+    sql_table: marts.fct_sales_daily
+    data_source: default
+
+    dimensions:
+      - name: order_date
+        title: Дата заказа
+        sql: order_date
+        type: time
+
+      - name: region
+        title: Регион
+        sql: region
+        type: string
+        # Фильтруется queryRewrite для региональных ролей.
+
+      - name: category
+        title: Категория
+        sql: category
+        type: string
+
+      - name: manager_id
+        title: Менеджер
+        sql: manager_id
+        type: string
+        # Фильтруется queryRewrite для роли sales_manager.
+
+    measures:
+      # --- Аддитивные суммы в копейках.
+      # Они не публичные: наружу отдаются рубли. Но именно они попадают
+      # в предагрегаты, потому что только аддитивные меры можно
+      # материализовать и потом досуммировать.
+      - name: revenue_minor
+        sql: revenue_minor
+        type: sum
+        public: false
+
+      - name: cost_minor
+        sql: cost_minor
+        type: sum
+        public: false
+
+      - name: margin_minor
+        sql: margin_minor
+        type: sum
+        public: false
+
+      - name: orders_count
+        title: Число заказов
+        sql: orders_count
+        type: sum
+
+      - name: items_count
+        title: Число позиций
+        sql: items_count
+        type: sum
+
+      # --- Публичные метрики.
+      # Деньги хранятся в копейках (Int64); перевод в рубли сделан здесь,
+      # один раз, чтобы веб и Grafana не делили на 100 каждый по-своему.
+      - name: revenue
+        title: Выручка
+        description: Выручка по подтверждённым и отгруженным заказам, ₽.
+        sql: "{revenue_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: revenue_kopecks
+        title: Выручка, копейки
+        description: >
+          Та же выручка целым числом. Нужна для сверки с прямым SQL
+          к ClickHouse: smoke-core сравнивает целые, чтобы расхождение
+          не спряталось за округлением.
+        sql: "{revenue_minor}"
+        type: number
+
+      - name: cost
+        title: Себестоимость
+        sql: "{cost_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: margin
+        title: Маржа
+        sql: "{margin_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: margin_percent
+        title: Маржинальность, %
+        description: >
+          Маржа к выручке. Считается от сумм, а не как среднее долей:
+          иначе день с одним убыточным заказом перекосил бы показатель.
+        sql: "if({revenue_minor} = 0, 0, {margin_minor} / {revenue_minor} * 100)"
+        type: number
+        format: percent
+
+      - name: average_order_value
+        title: Средний чек
+        description: >
+          Выручка, делённая на число заказов — не среднее по средним:
+          иначе день с одним крупным заказом исказил бы итог.
+        sql: "if({orders_count} = 0, 0, {revenue_minor} / {orders_count} / 100.0)"
+        type: number
+        format: currency
+
+    pre_aggregations:
+      - name: daily_rollup
+        description: >
+          Основной предагрегат: закрывает дашборды и ответы AI-директоров.
+          Обновление раз в минуту — горячий путь обещает секунды.
+          Производные метрики (маржинальность, средний чек) считаются
+          поверх этих сумм на уровне запроса.
+        measures:
+          - revenue_minor
+          - cost_minor
+          - margin_minor
+          - orders_count
+          - items_count
+        dimensions:
+          - region
+          - category
+          - manager_id
+        time_dimension: order_date
+        granularity: day
+        partition_granularity: month
+        refresh_key:
+          every: 1 minute
+
+      - name: monthly_rollup
+        description: Месячный разрез для «план-факт» и сравнений год к году.
+        measures:
+          - revenue_minor
+          - margin_minor
+          - orders_count
+        dimensions:
+          - region
+          - category
+        time_dimension: order_date
+        granularity: month
+        refresh_key:
+          every: 1 hour

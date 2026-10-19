@@ -34,6 +34,7 @@ TOPICS=(
     "cdc.public.stock:6:604800000:delete"
     "cdc.public.products:3:-1:compact"
     "cdc.public.customers:3:-1:compact"
+    "cdc.public.sales_plan:1:-1:compact"
 
     # Результаты Flink-джоб.
     "orders.enriched:6:604800000:delete"

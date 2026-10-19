@@ -17,7 +17,7 @@
     "slot.name": "bismar_cdc_slot",
     "slot.drop.on.stop": "false",
 
-    "table.include.list": "public.customers,public.orders,public.order_items,public.products,public.stock",
+    "table.include.list": "public.customers,public.orders,public.order_items,public.products,public.stock,public.sales_plan",
     "snapshot.mode": "initial",
 
     "decimal.handling.mode": "string",

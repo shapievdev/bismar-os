@@ -1,0 +1,222 @@
+version: 2
+
+models:
+  # ----------------------------------------------------------------- dim_product
+  - name: dim_product
+    description: Справочник товаров для витрин и Cube.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: sku
+        data_type: String
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: name
+        data_type: String
+        constraints:
+          - type: not_null
+      - name: category
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: price_minor
+        data_type: Int64
+        description: Цена в копейках. Int вместо numeric исключает расхождения округления.
+        constraints:
+          - type: not_null
+      - name: cost_minor
+        data_type: Int64
+        constraints:
+          - type: not_null
+      - name: unit
+        data_type: LowCardinality(String)
+      - name: is_active
+        data_type: UInt8
+      - name: updated_at
+        data_type: DateTime64(3, 'UTC')
+
+  # ---------------------------------------------------------------- dim_customer
+  - name: dim_customer
+    description: >
+      Справочник клиентов. manager_id и region — основа row-level security
+      в Cube и в orders-svc, поэтому обе колонки обязательны.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: customer_id
+        data_type: String
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: name
+        data_type: String
+        constraints:
+          - type: not_null
+      - name: inn
+        data_type: String
+      - name: manager_id
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: region
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+        data_tests:
+          - accepted_values:
+              arguments:
+                  values: "{{ var('regions') }}"
+                  quote: true
+      - name: discount_bp
+        data_type: Int32
+        description: Скидка клиента в базисных пунктах, 100 = 1 %.
+      - name: is_active
+        data_type: UInt8
+      - name: updated_at
+        data_type: DateTime64(3, 'UTC')
+
+  # ------------------------------------------------------------- fct_sales_daily
+  - name: fct_sales_daily
+    description: >
+      Продажи по дням, категориям, регионам и менеджерам.
+      Основная витрина Cube: именно её значения smoke-core сверяет
+      с ответом Cube API.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      # Выручка не может быть меньше себестоимости в целом по витрине:
+      # если это случилось, где-то перепутаны price и cost.
+      - dbt_utils.expression_is_true:
+          arguments:
+              expression: "revenue_minor >= cost_minor"
+      - dbt_utils.expression_is_true:
+          arguments:
+              expression: "margin_minor = revenue_minor - cost_minor"
+    columns:
+      - name: order_date
+        data_type: Date
+        constraints:
+          - type: not_null
+      - name: region
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+        data_tests:
+          - accepted_values:
+              arguments:
+                  values: "{{ var('regions') }}"
+                  quote: true
+      - name: category
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: manager_id
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: orders_count
+        data_type: UInt64
+        constraints:
+          - type: not_null
+      - name: customers_count
+        data_type: UInt64
+      - name: items_count
+        data_type: Int64
+      - name: revenue_minor
+        data_type: Int64
+        constraints:
+          - type: not_null
+      - name: cost_minor
+        data_type: Int64
+      - name: margin_minor
+        data_type: Int64
+
+  # ----------------------------------------------------------- fct_stock_current
+  - name: fct_stock_current
+    description: Текущие остатки, их стоимость и прогноз исчерпания.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+              expression: "available = quantity - reserved"
+    columns:
+      - name: warehouse_id
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: sku
+        data_type: String
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                  to: ref('dim_product')
+                  field: sku
+      - name: product_name
+        data_type: String
+      - name: category
+        data_type: LowCardinality(String)
+      - name: quantity
+        data_type: Int64
+        constraints:
+          - type: not_null
+      - name: reserved
+        data_type: Int64
+      - name: available
+        data_type: Int64
+      - name: stock_value_minor
+        data_type: Int64
+      - name: sales_velocity_per_day
+        data_type: Float64
+      - name: days_to_runout
+        data_type: Float64
+        description: >
+          Дней до исчерпания при текущей скорости продаж.
+          999999 означает «не исчерпается в обозримом сроке» — так метрика
+          остаётся числовой и агрегируется в Cube без особых случаев.
+      - name: updated_at
+        data_type: DateTime64(3, 'UTC')
+
+  # --------------------------------------------------------- fct_plan_execution
+  - name: fct_plan_execution
+    description: Выполнение плана продаж по месяцам, на двух уровнях — менеджер и регион.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: period_month
+        data_type: Date
+        constraints:
+          - type: not_null
+      - name: region
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: category
+        data_type: LowCardinality(String)
+        constraints:
+          - type: not_null
+      - name: manager_id
+        data_type: LowCardinality(String)
+      - name: is_region_level
+        data_type: Bool
+        description: true — план на регион в целом, без разбивки по менеджеру.
+      - name: plan_minor
+        data_type: Int64
+        constraints:
+          - type: not_null
+      - name: revenue_minor
+        data_type: Int64
+      - name: deviation_minor
+        data_type: Int64
+      - name: execution_ratio
+        data_type: Float64

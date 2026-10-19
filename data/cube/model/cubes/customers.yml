@@ -1,0 +1,47 @@
+cubes:
+  - name: customers
+    description: Клиенты. Нужны как измерение и для проверки RLS по менеджеру.
+    sql_table: marts.dim_customer
+    data_source: default
+
+    dimensions:
+      - name: customer_id
+        title: Клиент
+        sql: customer_id
+        type: string
+        primary_key: true
+
+      - name: name
+        title: Наименование
+        sql: name
+        type: string
+
+      - name: manager_id
+        title: Менеджер
+        sql: manager_id
+        type: string
+
+      - name: region
+        title: Регион
+        sql: region
+        type: string
+
+      - name: discount_bp
+        title: Скидка, б.п.
+        sql: discount_bp
+        type: number
+
+      - name: is_active
+        sql: is_active
+        type: boolean
+
+    measures:
+      - name: count
+        title: Число клиентов
+        type: count
+
+      - name: avg_discount_percent
+        title: Средняя скидка, %
+        sql: "{CUBE}.discount_bp / 100.0"
+        type: avg
+        format: percent

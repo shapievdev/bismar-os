@@ -1,0 +1,52 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Сырой слой ClickHouse. Наполняется либо Kafka engine из топиков cdc.*
+      (стартовый режим, этап 1), либо Flink-джобами (профиль stream, этап 2).
+      Источник один и тот же — Kafka, поэтому модели staging не зависят
+      от выбранного режима приёма.
+    database: raw
+    schema: raw
+    tables:
+      - name: orders
+        description: Заказы из Citus через CDC.
+        loaded_at_field: ingested_at
+        freshness:
+          warn_after: { count: 15, period: minute }
+          error_after: { count: 60, period: minute }
+        columns:
+          - name: order_id
+            description: Идентификатор заказа.
+          - name: cdc_version
+            description: LSN изменения, версия для ReplacingMergeTree.
+
+      - name: order_items
+        description: Позиции заказов из Citus через CDC.
+        loaded_at_field: ingested_at
+        freshness:
+          warn_after: { count: 15, period: minute }
+          error_after: { count: 60, period: minute }
+
+      - name: products
+        description: Справочник товаров (reference-таблица Citus).
+
+      - name: customers
+        description: Справочник клиентов с manager_id и region.
+
+      - name: stock
+        description: Текущие остатки по складам.
+
+      - name: sales_plan
+        description: План продаж по месяцу, региону, категории и менеджеру.
+
+      - name: stock_alerts
+        description: >
+          Аномалии остатков от Flink-джобы stock-anomalies.
+          На профиле core таблица пустая — это нормально.
+
+      - name: orders_events
+        description: >
+          Бизнес-события OrderCreated/OrderConfirmed от Flink.
+          На профиле core таблица пустая.

@@ -1,0 +1,90 @@
+cubes:
+  - name: plan_execution
+    description: >
+      Выполнение плана продаж. Источник — marts.fct_plan_execution,
+      где факт уже сопоставлен с планом на двух уровнях: менеджер и регион.
+    sql_table: marts.fct_plan_execution
+    data_source: default
+
+    dimensions:
+      - name: period_month
+        title: Месяц
+        sql: period_month
+        type: time
+
+      - name: region
+        title: Регион
+        sql: region
+        type: string
+
+      - name: category
+        title: Категория
+        sql: category
+        type: string
+
+      - name: manager_id
+        title: Менеджер
+        sql: manager_id
+        type: string
+
+      - name: level
+        title: Уровень плана
+        description: >
+          Региональный план и план менеджера лежат в одной витрине.
+          Суммировать их вместе нельзя — это двойной счёт, поэтому
+          уровень вынесен в измерение и дашборды фильтруют по нему.
+        sql: "if({CUBE}.is_region_level, 'регион', 'менеджер')"
+        type: string
+
+    measures:
+      - name: plan_minor
+        sql: plan_minor
+        type: sum
+        public: false
+
+      - name: revenue_minor
+        sql: revenue_minor
+        type: sum
+        public: false
+
+      - name: plan
+        title: План
+        sql: "{plan_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: fact
+        title: Факт
+        sql: "{revenue_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: deviation
+        title: Отклонение от плана
+        sql: "({revenue_minor} - {plan_minor}) / 100.0"
+        type: number
+        format: currency
+
+      - name: execution_percent
+        title: Выполнение плана, %
+        description: >
+          Факт к плану по выбранному срезу. Считается от сумм: среднее
+          по процентам дало бы другую, неверную цифру.
+        sql: "if({plan_minor} = 0, 0, {revenue_minor} / {plan_minor} * 100)"
+        type: number
+        format: percent
+
+    pre_aggregations:
+      - name: plan_rollup
+        measures:
+          - plan_minor
+          - revenue_minor
+        dimensions:
+          - region
+          - category
+          - manager_id
+          - level
+        time_dimension: period_month
+        granularity: month
+        refresh_key:
+          every: 10 minute

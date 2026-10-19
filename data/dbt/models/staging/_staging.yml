@@ -1,0 +1,122 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: Заказы с дедупликацией CDC (FINAL) и датой заказа.
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                  to: ref('stg_customers')
+                  field: customer_id
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                  values: ['NEW', 'RESERVED', 'AWAITING_APPROVAL', 'CONFIRMED', 'SHIPPED', 'CANCELLED']
+      - name: total_minor
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                  min_value: 0
+                  inclusive: true
+      - name: region
+        data_tests:
+          - accepted_values:
+              arguments:
+                  values: "{{ var('regions') }}"
+                  quote: true
+
+  - name: stg_order_items
+    description: Позиции заказов с рассчитанной выручкой, себестоимостью и маржой.
+    data_tests:
+      # Позиция заказа уникальна по (клиент, заказ, номер строки).
+      # Нарушение означает, что CDC доставил дубль, который не схлопнулся.
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+              combination_of_columns: [customer_id, order_id, line_no]
+    columns:
+      - name: sku
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                  to: ref('stg_products')
+                  field: sku
+      - name: quantity
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                  min_value: 1
+                  inclusive: true
+
+  - name: stg_products
+    columns:
+      - name: sku
+        data_tests:
+          - not_null
+          - unique
+      - name: category
+        data_tests:
+          - not_null
+      - name: price_minor
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                  min_value: 0
+                  inclusive: true
+
+  - name: stg_customers
+    columns:
+      - name: customer_id
+        data_tests:
+          - not_null
+          - unique
+      - name: manager_id
+        data_tests:
+          - not_null
+      - name: region
+        data_tests:
+          - not_null
+
+  - name: stg_stock
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+              combination_of_columns: [warehouse_id, sku]
+    columns:
+      - name: sku
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                  to: ref('stg_products')
+                  field: sku
+      - name: reserved
+        description: >
+          Зарезервировано. Отрицательный резерв — всегда ошибка учёта,
+          поэтому проверка жёсткая, а не предупреждение.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                  min_value: 0
+                  inclusive: true
+
+  - name: stg_sales_plan
+    columns:
+      - name: plan_id
+        data_tests:
+          - not_null
+          - unique
+      - name: plan_minor
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                  min_value: 0
+                  inclusive: true

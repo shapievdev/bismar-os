@@ -1,0 +1,135 @@
+cubes:
+  - name: stock
+    description: >
+      Остатки: количество, стоимость, оборачиваемость, прогноз исчерпания.
+      Источник — витрина marts.fct_stock_current.
+    sql_table: marts.fct_stock_current
+    data_source: default
+
+    joins:
+      - name: customers
+        relationship: many_to_one
+        # Остатки не привязаны к клиенту; join объявлен только затем,
+        # чтобы region у куба stock разрешался через склад.
+        sql: "1 = 0"
+
+    dimensions:
+      - name: warehouse_id
+        title: Склад
+        sql: warehouse_id
+        type: string
+        primary_key: false
+
+      - name: sku
+        title: SKU
+        sql: sku
+        type: string
+
+      - name: product_name
+        title: Товар
+        sql: product_name
+        type: string
+
+      - name: category
+        title: Категория
+        sql: category
+        type: string
+
+      - name: region
+        title: Регион
+        description: >
+          Регион склада. Выводится из идентификатора склада, потому что
+          витрина остатков не содержит клиента: без этого измерения
+          региональные роли не смогли бы фильтровать остатки.
+        sql: >
+          multiIf(
+            {CUBE}.warehouse_id = 'WH-001', 'ЦФО',
+            {CUBE}.warehouse_id = 'WH-002', 'СЗФО',
+            {CUBE}.warehouse_id = 'WH-003', 'ПФО',
+            'ЦФО'
+          )
+        type: string
+
+      - name: updated_at
+        sql: updated_at
+        type: time
+
+      - name: runout_bucket
+        title: Риск исчерпания
+        description: Группировка по срочности для табло логистики.
+        sql: >
+          multiIf(
+            {CUBE}.available < 0, 'отрицательный остаток',
+            {CUBE}.days_to_runout <= 7, 'закончится за неделю',
+            {CUBE}.days_to_runout <= 30, 'закончится за месяц',
+            'запас достаточен'
+          )
+        type: string
+
+    measures:
+      - name: quantity
+        title: Количество
+        sql: quantity
+        type: sum
+
+      - name: reserved
+        title: Зарезервировано
+        sql: reserved
+        type: sum
+
+      - name: available
+        title: Доступно
+        sql: available
+        type: sum
+
+      - name: stock_value_minor
+        sql: stock_value_minor
+        type: sum
+        public: false
+
+      - name: stock_value
+        title: Стоимость остатков
+        sql: "{stock_value_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: sku_count
+        title: Число SKU
+        sql: sku
+        type: count_distinct
+
+      - name: avg_days_to_runout
+        title: Средний запас в днях
+        sql: days_to_runout
+        type: avg
+
+      - name: turnover_days
+        title: Оборачиваемость, дней
+        description: >
+          Доступный остаток, делённый на суточную скорость продаж.
+          Считается от сумм по выбранному срезу, а не как среднее
+          по позициям: иначе один неликвид с огромным запасом
+          испортил бы показатель по категории.
+        sql: >
+          if(sum({CUBE}.sales_velocity_per_day) = 0, 0,
+             sum({CUBE}.available) / sum({CUBE}.sales_velocity_per_day))
+        type: number
+
+    pre_aggregations:
+      - name: stock_rollup
+        description: >
+          Остатки меняются при каждом резерве, поэтому обновление частое.
+          Предагрегат нужен, чтобы табло логистики не сканировало витрину
+          целиком на каждый запрос.
+        measures:
+          - quantity
+          - reserved
+          - available
+          - stock_value_minor
+        dimensions:
+          - warehouse_id
+          - category
+          - region
+          - runout_bucket
+        refresh_key:
+          every: 1 minute

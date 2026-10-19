@@ -15,6 +15,7 @@ ALTER TABLE orders     REPLICA IDENTITY DEFAULT;
 ALTER TABLE order_items REPLICA IDENTITY DEFAULT;
 ALTER TABLE products   REPLICA IDENTITY DEFAULT;
 ALTER TABLE stock      REPLICA IDENTITY DEFAULT;
+ALTER TABLE sales_plan REPLICA IDENTITY DEFAULT;
 
 -- Публикация outbox-таблиц: читается коннектором bismar-outbox.
 CREATE PUBLICATION bismar_outbox_pub FOR TABLE orders_outbox, stock_outbox;
@@ -26,7 +27,10 @@ CREATE PUBLICATION bismar_cdc_pub FOR TABLE
     orders,
     order_items,
     products,
-    stock;
+    stock,
+    -- План продаж нужен витрине «выполнение плана»: без него метрика
+    -- считалась бы в двух местах — в Postgres и в ClickHouse.
+    sales_plan;
 
 -- +goose Down
 DROP PUBLICATION IF EXISTS bismar_cdc_pub;
