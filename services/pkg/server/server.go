@@ -67,8 +67,10 @@ func New(opts Options) *Server {
 	}
 }
 
-// Handle mounts a handler, typically the pattern/handler pair returned by a
-// generated ConnectRPC constructor.
+// Mux exposes the router so pkg/transport can mount the Connect server on it.
+func (s *Server) Mux() *http.ServeMux { return s.mux }
+
+// Handle mounts a plain HTTP handler, e.g. /metrics or /debug/boom.
 func (s *Server) Handle(pattern string, handler http.Handler) {
 	s.mux.Handle(pattern, handler)
 }

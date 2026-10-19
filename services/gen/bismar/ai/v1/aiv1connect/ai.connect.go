@@ -5,193 +5,206 @@
 package aiv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
-	http "net/http"
 	v1 "pro.bismar/aios/services/gen/bismar/ai/v1"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// AiDirectorServiceName is the fully-qualified name of the AiDirectorService service.
 	AiDirectorServiceName = "bismar.ai.v1.AiDirectorService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// AiDirectorServiceAskProcedure is the fully-qualified name of the AiDirectorService's Ask RPC.
+	// AiDirectorServiceAskProcedure is the procedure name of the AiDirectorService's Ask RPC.
 	AiDirectorServiceAskProcedure = "/bismar.ai.v1.AiDirectorService/Ask"
-	// AiDirectorServiceListProposalsProcedure is the fully-qualified name of the AiDirectorService's
+	// AiDirectorServiceListProposalsProcedure is the procedure name of the AiDirectorService's
 	// ListProposals RPC.
 	AiDirectorServiceListProposalsProcedure = "/bismar.ai.v1.AiDirectorService/ListProposals"
-	// AiDirectorServiceDecideProposalProcedure is the fully-qualified name of the AiDirectorService's
+	// AiDirectorServiceDecideProposalProcedure is the procedure name of the AiDirectorService's
 	// DecideProposal RPC.
 	AiDirectorServiceDecideProposalProcedure = "/bismar.ai.v1.AiDirectorService/DecideProposal"
-	// AiDirectorServiceDailySummaryProcedure is the fully-qualified name of the AiDirectorService's
+	// AiDirectorServiceDailySummaryProcedure is the procedure name of the AiDirectorService's
 	// DailySummary RPC.
 	AiDirectorServiceDailySummaryProcedure = "/bismar.ai.v1.AiDirectorService/DailySummary"
 )
 
+var (
+	aiDirectorServiceAskSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_ai_v1_ai_proto.Services().ByName("AiDirectorService").Methods().ByName("Ask"),
+			Procedure:  AiDirectorServiceAskProcedure,
+		}
+	})
+	aiDirectorServiceListProposalsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_ai_v1_ai_proto.Services().ByName("AiDirectorService").Methods().ByName("ListProposals"),
+			Procedure:  AiDirectorServiceListProposalsProcedure,
+		}
+	})
+	aiDirectorServiceDecideProposalSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_ai_v1_ai_proto.Services().ByName("AiDirectorService").Methods().ByName("DecideProposal"),
+			Procedure:  AiDirectorServiceDecideProposalProcedure,
+		}
+	})
+	aiDirectorServiceDailySummarySpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_ai_v1_ai_proto.Services().ByName("AiDirectorService").Methods().ByName("DailySummary"),
+			Procedure:  AiDirectorServiceDailySummaryProcedure,
+		}
+	})
+)
+
 // AiDirectorServiceClient is a client for the bismar.ai.v1.AiDirectorService service.
 type AiDirectorServiceClient interface {
-	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
-	ListProposals(context.Context, *connect.Request[v1.ListProposalsRequest]) (*connect.Response[v1.ListProposalsResponse], error)
-	DecideProposal(context.Context, *connect.Request[v1.DecideProposalRequest]) (*connect.Response[v1.DecideProposalResponse], error)
+	Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error)
+	ListProposals(context.Context, *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error)
+	DecideProposal(context.Context, *v1.DecideProposalRequest) (*v1.DecideProposalResponse, error)
 	// Вызывается Temporal Schedule раз в сутки по каждому директору.
-	DailySummary(context.Context, *connect.Request[v1.DailySummaryRequest]) (*connect.Response[v1.DailySummaryResponse], error)
+	DailySummary(context.Context, *v1.DailySummaryRequest) (*v1.DailySummaryResponse, error)
 }
 
-// NewAiDirectorServiceClient constructs a client for the bismar.ai.v1.AiDirectorService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewAiDirectorServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) AiDirectorServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	aiDirectorServiceMethods := v1.File_bismar_ai_v1_ai_proto.Services().ByName("AiDirectorService").Methods()
-	return &aiDirectorServiceClient{
-		ask: connect.NewClient[v1.AskRequest, v1.AskResponse](
-			httpClient,
-			baseURL+AiDirectorServiceAskProcedure,
-			connect.WithSchema(aiDirectorServiceMethods.ByName("Ask")),
-			connect.WithClientOptions(opts...),
-		),
-		listProposals: connect.NewClient[v1.ListProposalsRequest, v1.ListProposalsResponse](
-			httpClient,
-			baseURL+AiDirectorServiceListProposalsProcedure,
-			connect.WithSchema(aiDirectorServiceMethods.ByName("ListProposals")),
-			connect.WithClientOptions(opts...),
-		),
-		decideProposal: connect.NewClient[v1.DecideProposalRequest, v1.DecideProposalResponse](
-			httpClient,
-			baseURL+AiDirectorServiceDecideProposalProcedure,
-			connect.WithSchema(aiDirectorServiceMethods.ByName("DecideProposal")),
-			connect.WithClientOptions(opts...),
-		),
-		dailySummary: connect.NewClient[v1.DailySummaryRequest, v1.DailySummaryResponse](
-			httpClient,
-			baseURL+AiDirectorServiceDailySummaryProcedure,
-			connect.WithSchema(aiDirectorServiceMethods.ByName("DailySummary")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// aiDirectorServiceClient implements AiDirectorServiceClient.
-type aiDirectorServiceClient struct {
-	ask            *connect.Client[v1.AskRequest, v1.AskResponse]
-	listProposals  *connect.Client[v1.ListProposalsRequest, v1.ListProposalsResponse]
-	decideProposal *connect.Client[v1.DecideProposalRequest, v1.DecideProposalResponse]
-	dailySummary   *connect.Client[v1.DailySummaryRequest, v1.DailySummaryResponse]
-}
-
-// Ask calls bismar.ai.v1.AiDirectorService.Ask.
-func (c *aiDirectorServiceClient) Ask(ctx context.Context, req *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error) {
-	return c.ask.CallUnary(ctx, req)
-}
-
-// ListProposals calls bismar.ai.v1.AiDirectorService.ListProposals.
-func (c *aiDirectorServiceClient) ListProposals(ctx context.Context, req *connect.Request[v1.ListProposalsRequest]) (*connect.Response[v1.ListProposalsResponse], error) {
-	return c.listProposals.CallUnary(ctx, req)
-}
-
-// DecideProposal calls bismar.ai.v1.AiDirectorService.DecideProposal.
-func (c *aiDirectorServiceClient) DecideProposal(ctx context.Context, req *connect.Request[v1.DecideProposalRequest]) (*connect.Response[v1.DecideProposalResponse], error) {
-	return c.decideProposal.CallUnary(ctx, req)
-}
-
-// DailySummary calls bismar.ai.v1.AiDirectorService.DailySummary.
-func (c *aiDirectorServiceClient) DailySummary(ctx context.Context, req *connect.Request[v1.DailySummaryRequest]) (*connect.Response[v1.DailySummaryResponse], error) {
-	return c.dailySummary.CallUnary(ctx, req)
+// NewAiDirectorServiceClient constructs a client for the bismar.ai.v1.AiDirectorService service.
+// Multiple service clients may share a single connect.Client.
+func NewAiDirectorServiceClient(client *connect.Client) AiDirectorServiceClient {
+	return &aiDirectorServiceClient{client: client}
 }
 
 // AiDirectorServiceHandler is an implementation of the bismar.ai.v1.AiDirectorService service.
 type AiDirectorServiceHandler interface {
-	Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error)
-	ListProposals(context.Context, *connect.Request[v1.ListProposalsRequest]) (*connect.Response[v1.ListProposalsResponse], error)
-	DecideProposal(context.Context, *connect.Request[v1.DecideProposalRequest]) (*connect.Response[v1.DecideProposalResponse], error)
+	Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error)
+	ListProposals(context.Context, *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error)
+	DecideProposal(context.Context, *v1.DecideProposalRequest) (*v1.DecideProposalResponse, error)
 	// Вызывается Temporal Schedule раз в сутки по каждому директору.
-	DailySummary(context.Context, *connect.Request[v1.DailySummaryRequest]) (*connect.Response[v1.DailySummaryResponse], error)
+	DailySummary(context.Context, *v1.DailySummaryRequest) (*v1.DailySummaryResponse, error)
 }
 
-// NewAiDirectorServiceHandler builds an HTTP handler from the service implementation. It returns
-// the path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewAiDirectorServiceHandler(svc AiDirectorServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	aiDirectorServiceMethods := v1.File_bismar_ai_v1_ai_proto.Services().ByName("AiDirectorService").Methods()
-	aiDirectorServiceAskHandler := connect.NewUnaryHandler(
-		AiDirectorServiceAskProcedure,
-		svc.Ask,
-		connect.WithSchema(aiDirectorServiceMethods.ByName("Ask")),
-		connect.WithHandlerOptions(opts...),
+// RegisterAiDirectorServiceHandler registers svc as the bismar.ai.v1.AiDirectorService
+// implementation on server.
+func RegisterAiDirectorServiceHandler(server *connect.Server, svc AiDirectorServiceHandler) {
+	adapter := aiDirectorServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: aiDirectorServiceAskSpec(), Handler: adapter.ask},
+		connect.Method{Spec: aiDirectorServiceListProposalsSpec(), Handler: adapter.listProposals},
+		connect.Method{Spec: aiDirectorServiceDecideProposalSpec(), Handler: adapter.decideProposal},
+		connect.Method{Spec: aiDirectorServiceDailySummarySpec(), Handler: adapter.dailySummary},
 	)
-	aiDirectorServiceListProposalsHandler := connect.NewUnaryHandler(
-		AiDirectorServiceListProposalsProcedure,
-		svc.ListProposals,
-		connect.WithSchema(aiDirectorServiceMethods.ByName("ListProposals")),
-		connect.WithHandlerOptions(opts...),
-	)
-	aiDirectorServiceDecideProposalHandler := connect.NewUnaryHandler(
-		AiDirectorServiceDecideProposalProcedure,
-		svc.DecideProposal,
-		connect.WithSchema(aiDirectorServiceMethods.ByName("DecideProposal")),
-		connect.WithHandlerOptions(opts...),
-	)
-	aiDirectorServiceDailySummaryHandler := connect.NewUnaryHandler(
-		AiDirectorServiceDailySummaryProcedure,
-		svc.DailySummary,
-		connect.WithSchema(aiDirectorServiceMethods.ByName("DailySummary")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bismar.ai.v1.AiDirectorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case AiDirectorServiceAskProcedure:
-			aiDirectorServiceAskHandler.ServeHTTP(w, r)
-		case AiDirectorServiceListProposalsProcedure:
-			aiDirectorServiceListProposalsHandler.ServeHTTP(w, r)
-		case AiDirectorServiceDecideProposalProcedure:
-			aiDirectorServiceDecideProposalHandler.ServeHTTP(w, r)
-		case AiDirectorServiceDailySummaryProcedure:
-			aiDirectorServiceDailySummaryHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedAiDirectorServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedAiDirectorServiceHandler struct{}
 
-func (UnimplementedAiDirectorServiceHandler) Ask(context.Context, *connect.Request[v1.AskRequest]) (*connect.Response[v1.AskResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.ai.v1.AiDirectorService.Ask is not implemented"))
+func (UnimplementedAiDirectorServiceHandler) Ask(context.Context, *v1.AskRequest) (*v1.AskResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.ai.v1.AiDirectorService.Ask is not implemented")
 }
 
-func (UnimplementedAiDirectorServiceHandler) ListProposals(context.Context, *connect.Request[v1.ListProposalsRequest]) (*connect.Response[v1.ListProposalsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.ai.v1.AiDirectorService.ListProposals is not implemented"))
+func (UnimplementedAiDirectorServiceHandler) ListProposals(context.Context, *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.ai.v1.AiDirectorService.ListProposals is not implemented")
 }
 
-func (UnimplementedAiDirectorServiceHandler) DecideProposal(context.Context, *connect.Request[v1.DecideProposalRequest]) (*connect.Response[v1.DecideProposalResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.ai.v1.AiDirectorService.DecideProposal is not implemented"))
+func (UnimplementedAiDirectorServiceHandler) DecideProposal(context.Context, *v1.DecideProposalRequest) (*v1.DecideProposalResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.ai.v1.AiDirectorService.DecideProposal is not implemented")
 }
 
-func (UnimplementedAiDirectorServiceHandler) DailySummary(context.Context, *connect.Request[v1.DailySummaryRequest]) (*connect.Response[v1.DailySummaryResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.ai.v1.AiDirectorService.DailySummary is not implemented"))
+func (UnimplementedAiDirectorServiceHandler) DailySummary(context.Context, *v1.DailySummaryRequest) (*v1.DailySummaryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.ai.v1.AiDirectorService.DailySummary is not implemented")
+}
+
+type aiDirectorServiceClient struct {
+	client *connect.Client
+}
+
+func (c *aiDirectorServiceClient) Ask(ctx context.Context, req *v1.AskRequest) (*v1.AskResponse, error) {
+	var res v1.AskResponse
+	if err := c.client.CallUnary(ctx, aiDirectorServiceAskSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *aiDirectorServiceClient) ListProposals(ctx context.Context, req *v1.ListProposalsRequest) (*v1.ListProposalsResponse, error) {
+	var res v1.ListProposalsResponse
+	if err := c.client.CallUnary(ctx, aiDirectorServiceListProposalsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *aiDirectorServiceClient) DecideProposal(ctx context.Context, req *v1.DecideProposalRequest) (*v1.DecideProposalResponse, error) {
+	var res v1.DecideProposalResponse
+	if err := c.client.CallUnary(ctx, aiDirectorServiceDecideProposalSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *aiDirectorServiceClient) DailySummary(ctx context.Context, req *v1.DailySummaryRequest) (*v1.DailySummaryResponse, error) {
+	var res v1.DailySummaryResponse
+	if err := c.client.CallUnary(ctx, aiDirectorServiceDailySummarySpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type aiDirectorServiceHandler struct{ svc AiDirectorServiceHandler }
+
+func (h aiDirectorServiceHandler) ask(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AskRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Ask(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h aiDirectorServiceHandler) listProposals(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListProposalsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListProposals(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h aiDirectorServiceHandler) decideProposal(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DecideProposalRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DecideProposal(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h aiDirectorServiceHandler) dailySummary(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DailySummaryRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.DailySummary(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

@@ -13,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -188,8 +187,15 @@ func (v *Verifier) Verify(token string) (*User, error) {
 	}, nil
 }
 
+// HeaderGetter is the small part of a header map that token extraction needs.
+// Both net/http.Header and *connect.Header satisfy it, which keeps this package
+// independent of the RPC framework.
+type HeaderGetter interface {
+	Get(key string) string
+}
+
 // VerifyHeader validates an "Authorization: Bearer ..." header value.
-func (v *Verifier) VerifyHeader(header http.Header) (*User, error) {
+func (v *Verifier) VerifyHeader(header HeaderGetter) (*User, error) {
 	raw := header.Get("Authorization")
 	if raw == "" {
 		return nil, fmt.Errorf("%w: no Authorization header", ErrUnauthenticated)

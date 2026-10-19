@@ -5,63 +5,92 @@ import (
 	"errors"
 	"strings"
 
-	"connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 )
 
-// GatewayInterceptor verifies the Keycloak JWT on inbound requests to api-gateway
-// and puts the resulting user into the context. Paths in `public` skip verification.
-func GatewayInterceptor(v *Verifier, public []string) connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			if isPublic(req.Spec().Procedure, public) {
-				return next(ctx, req)
+// GatewayInterceptor verifies the Keycloak JWT on inbound requests to
+// api-gateway and puts the resulting user into the context. Procedures listed
+// in `public` skip verification.
+func GatewayInterceptor(v *Verifier, public []string) connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			if isPublic(spec.Procedure, public) {
+				return next(ctx, spec, stream)
 			}
-			user, err := v.VerifyHeader(req.Header())
+
+			info, ok := connect.CallInfoForServerContext(ctx)
+			if !ok {
+				return connect.NewError(connect.CodeInternal,
+					"auth: no call info on the server context")
+			}
+
+			user, err := v.VerifyHeader(info.RequestHeader())
 			if err != nil {
-				return nil, connect.NewError(connect.CodeUnauthenticated, err)
+				return connect.NewError(connect.CodeUnauthenticated,
+					"authentication failed").WithCause(err)
 			}
-			return next(NewContext(ctx, user), req)
+			return next(NewContext(ctx, user), spec, stream)
 		}
 	}
 }
 
-// PropagateInterceptor is a client-side interceptor for api-gateway: it copies the
-// user context from the request context into gRPC metadata so downstream services
-// see who the caller is without handling the token themselves.
-func PropagateInterceptor() connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			if user, ok := FromContext(ctx); ok {
-				h := req.Header()
-				h.Set(HeaderSubject, user.Subject)
-				h.Set(HeaderUsername, user.Username)
-				h.Set(HeaderRoles, strings.Join(user.Roles, ","))
-				h.Set(HeaderManagerID, user.ManagerID)
-				h.Set(HeaderRegion, user.Region)
+// PropagateInterceptor is a client-side interceptor for api-gateway: it copies
+// the user context from the request context into request headers so downstream
+// services see who the caller is without handling the token themselves.
+func PropagateInterceptor() connect.ClientInterceptor {
+	return func(next connect.ClientFunc) connect.ClientFunc {
+		return func(ctx context.Context, spec connect.Spec) (connect.ClientStream, error) {
+			user, ok := FromContext(ctx)
+			if !ok {
+				return next(ctx, spec)
 			}
-			return next(ctx, req)
+			info, ok := connect.CallInfoForClientContext(ctx)
+			if !ok {
+				// No client call info means the caller did not open a client
+				// context. The downstream service will then reject the call,
+				// which is the right outcome — better than silently dropping
+				// the user identity and running with no authorization at all.
+				return next(ctx, spec)
+			}
+			h := info.RequestHeader()
+			h.Set(HeaderSubject, user.Subject)
+			h.Set(HeaderUsername, user.Username)
+			h.Set(HeaderRoles, strings.Join(user.Roles, ","))
+			h.Set(HeaderManagerID, user.ManagerID)
+			h.Set(HeaderRegion, user.Region)
+			return next(ctx, spec)
 		}
 	}
 }
 
 // ReceiveInterceptor is the server-side counterpart for domain services: it
-// reconstructs the user from gRPC metadata set by api-gateway.
+// reconstructs the user from the headers set by api-gateway.
 //
 // It deliberately does not verify a signature — see the package comment for why
-// that is safe, and what enforces it (network isolation in compose, Istio
+// that is safe, and what enforces it (network isolation in compose, an Istio
 // AuthorizationPolicy in Kubernetes).
-func ReceiveInterceptor(required bool) connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			h := req.Header()
+func ReceiveInterceptor(required bool) connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			info, ok := connect.CallInfoForServerContext(ctx)
+			if !ok {
+				if required {
+					return connect.NewError(connect.CodeInternal,
+						"auth: no call info on the server context")
+				}
+				return next(ctx, spec, stream)
+			}
+
+			h := info.RequestHeader()
 			subject := h.Get(HeaderSubject)
 			if subject == "" {
 				if required {
-					return nil, connect.NewError(connect.CodeUnauthenticated,
-						ErrUnauthenticated)
+					return connect.NewError(connect.CodeUnauthenticated,
+						"auth: no user context propagated from api-gateway")
 				}
-				return next(ctx, req)
+				return next(ctx, spec, stream)
 			}
+
 			user := &User{
 				Subject:   subject,
 				Username:  h.Get(HeaderUsername),
@@ -69,31 +98,38 @@ func ReceiveInterceptor(required bool) connect.UnaryInterceptorFunc {
 				ManagerID: h.Get(HeaderManagerID),
 				Region:    h.Get(HeaderRegion),
 			}
-			return next(NewContext(ctx, user), req)
+			return next(NewContext(ctx, user), spec, stream)
 		}
 	}
 }
 
-// ErrorInterceptor maps package-level sentinel errors onto Connect codes so that
-// handlers can simply return them.
-func ErrorInterceptor() connect.UnaryInterceptorFunc {
-	return func(next connect.UnaryFunc) connect.UnaryFunc {
-		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
-			resp, err := next(ctx, req)
+// ErrorInterceptor maps package-level sentinel errors onto Connect codes so
+// that handlers can simply return them.
+//
+// Without it a plain Go error reaches the client as CodeUnknown with no
+// message — Connect v2 only serialises locally authored *connect.Error — which
+// would turn "you lack the required role" into "something went wrong".
+func ErrorInterceptor() connect.ServerInterceptor {
+	return func(next connect.ServerFunc) connect.ServerFunc {
+		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
+			err := next(ctx, spec, stream)
 			if err == nil {
-				return resp, nil
+				return nil
 			}
+
 			var connErr *connect.Error
 			if errors.As(err, &connErr) {
-				return nil, err
+				return err
 			}
 			switch {
 			case errors.Is(err, ErrUnauthenticated):
-				return nil, connect.NewError(connect.CodeUnauthenticated, err)
+				return connect.NewError(connect.CodeUnauthenticated,
+					"authentication required").WithCause(err)
 			case errors.Is(err, ErrForbidden):
-				return nil, connect.NewError(connect.CodePermissionDenied, err)
+				return connect.NewError(connect.CodePermissionDenied,
+					err.Error()).WithCause(err)
 			default:
-				return nil, err
+				return err
 			}
 		}
 	}

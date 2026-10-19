@@ -8,6 +8,11 @@
 //
 // orders_outbox is a *local* Citus table on the coordinator, not a distributed
 // one. The reasoning and its limits are in docs/adr/0012-citus-cdc-outbox.md.
+//
+// The payload column holds the message already framed in the Confluent protobuf
+// wire format, so the Debezium connector can hand the bytes to Kafka untouched
+// (ByteArrayConverter) and consumers can read them with a normal
+// KafkaProtobufDeserializer. See deploy/compose/conf/connect/README.md.
 package outbox
 
 import (
@@ -21,17 +26,22 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	eventsv1 "pro.bismar/aios/services/gen/bismar/events/v1"
+	"pro.bismar/aios/services/pkg/schemaregistry"
 )
 
 var tracer = otel.Tracer("pro.bismar/aios/services/pkg/outbox")
 
-// Aggregate types, used by the Debezium Outbox Event Router to choose a topic.
+// Aggregate types. The value lands in the aggregate_type column and the
+// Debezium Outbox Event Router turns it into the topic name
+// (route.topic.replacement = bismar.${routedByValue}.events), so these strings
+// are part of the topic contract — "orders" here means topic
+// bismar.orders.events.
 const (
-	AggregateOrder = "order"
-	AggregateStock = "stock"
+	AggregateOrders = "orders"
+	AggregateStock  = "stock"
 )
 
-// Event types, carried as the `type` header of the Kafka message.
+// Event types, carried as the `eventType` header of the Kafka message.
 const (
 	TypeOrderCreated   = "OrderCreated"
 	TypeOrderConfirmed = "OrderConfirmed"
@@ -39,15 +49,32 @@ const (
 	TypeStockReserved  = "StockReserved"
 )
 
-// Writer appends events to the outbox table inside a caller-supplied transaction.
+// Topics that the aggregate types route to. Used to resolve the schema subject.
+var topicByAggregate = map[string]string{
+	AggregateOrders: "bismar.orders.events",
+	AggregateStock:  "bismar.stock.events",
+}
+
+// Writer appends events to an outbox table inside a caller-supplied transaction.
 type Writer struct {
 	table    string
 	producer string
+	registry Registry
+}
+
+// Registry resolves Confluent schema IDs for outbox topics.
+type Registry interface {
+	SchemaID(ctx context.Context, subject string) (int32, error)
 }
 
 // NewWriter creates a writer for one table, e.g. "orders_outbox".
-func NewWriter(table, producer string) *Writer {
-	return &Writer{table: table, producer: producer}
+func NewWriter(table, producer string, registry *schemaregistry.Client) *Writer {
+	return &Writer{table: table, producer: producer, registry: registry}
+}
+
+// NewWriterWithRegistry is the seam used by tests to supply a fake registry.
+func NewWriterWithRegistry(table, producer string, registry Registry) *Writer {
+	return &Writer{table: table, producer: producer, registry: registry}
 }
 
 // Append serialises a protobuf message and inserts it into the outbox.
@@ -64,28 +91,40 @@ func (w *Writer) Append(
 	ctx, span := tracer.Start(ctx, "outbox.Append")
 	defer span.End()
 
+	topic, ok := topicByAggregate[aggregateType]
+	if !ok {
+		return "", fmt.Errorf("outbox: unknown aggregate type %q; "+
+			"add it to topicByAggregate and to the connector routing", aggregateType)
+	}
+
 	eventID = uuid.NewString()
+	spanCtx := trace.SpanContextFromContext(ctx)
 
 	// Stamp the envelope so consumers can deduplicate and correlate with traces
 	// without reaching back into the database.
-	if err := w.stampMeta(msg, eventID, eventType, trace.SpanContextFromContext(ctx)); err != nil {
+	if err := w.stampMeta(msg, eventID, eventType, spanCtx); err != nil {
 		return "", err
 	}
 
-	payload, err := proto.Marshal(msg)
+	schemaID, err := w.registry.SchemaID(ctx, schemaregistry.Subject(topic))
 	if err != nil {
-		return "", fmt.Errorf("outbox: marshal %s: %w", eventType, err)
+		return "", fmt.Errorf("outbox: resolve schema for %s: %w", topic, err)
 	}
 
-	//nolint:gosec // table name comes from code, never from a request
+	payload, err := schemaregistry.Frame(schemaID, msg)
+	if err != nil {
+		return "", fmt.Errorf("outbox: frame %s: %w", eventType, err)
+	}
+
+	traceID := ""
+	if spanCtx.IsValid() {
+		traceID = spanCtx.TraceID().String()
+	}
+
+	//nolint:gosec // the table name is a package constant, never request data
 	query := fmt.Sprintf(`
 		INSERT INTO %s (event_id, aggregate_type, aggregate_id, event_type, payload, producer, trace_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`, w.table)
-
-	traceID := ""
-	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		traceID = sc.TraceID().String()
-	}
 
 	if _, err := tx.Exec(ctx, query,
 		eventID, aggregateType, aggregateID, eventType, payload, w.producer, traceID,
@@ -97,6 +136,7 @@ func (w *Writer) Append(
 	span.SetAttributes(
 		attributeEventType(eventType),
 		attributeAggregateID(aggregateID),
+		attributeSchemaID(schemaID),
 	)
 	return eventID, nil
 }

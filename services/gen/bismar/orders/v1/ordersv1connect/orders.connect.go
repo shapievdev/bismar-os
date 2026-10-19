@@ -5,225 +5,243 @@
 package ordersv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
-	http "net/http"
 	v1 "pro.bismar/aios/services/gen/bismar/orders/v1"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// OrderServiceName is the fully-qualified name of the OrderService service.
 	OrderServiceName = "bismar.orders.v1.OrderService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// OrderServiceCreateOrderProcedure is the fully-qualified name of the OrderService's CreateOrder
-	// RPC.
+	// OrderServiceCreateOrderProcedure is the procedure name of the OrderService's CreateOrder RPC.
 	OrderServiceCreateOrderProcedure = "/bismar.orders.v1.OrderService/CreateOrder"
-	// OrderServiceGetOrderProcedure is the fully-qualified name of the OrderService's GetOrder RPC.
+	// OrderServiceGetOrderProcedure is the procedure name of the OrderService's GetOrder RPC.
 	OrderServiceGetOrderProcedure = "/bismar.orders.v1.OrderService/GetOrder"
-	// OrderServiceListOrdersProcedure is the fully-qualified name of the OrderService's ListOrders RPC.
+	// OrderServiceListOrdersProcedure is the procedure name of the OrderService's ListOrders RPC.
 	OrderServiceListOrdersProcedure = "/bismar.orders.v1.OrderService/ListOrders"
-	// OrderServiceConfirmOrderProcedure is the fully-qualified name of the OrderService's ConfirmOrder
-	// RPC.
+	// OrderServiceConfirmOrderProcedure is the procedure name of the OrderService's ConfirmOrder RPC.
 	OrderServiceConfirmOrderProcedure = "/bismar.orders.v1.OrderService/ConfirmOrder"
-	// OrderServiceApproveOrderProcedure is the fully-qualified name of the OrderService's ApproveOrder
-	// RPC.
+	// OrderServiceApproveOrderProcedure is the procedure name of the OrderService's ApproveOrder RPC.
 	OrderServiceApproveOrderProcedure = "/bismar.orders.v1.OrderService/ApproveOrder"
+)
+
+var (
+	orderServiceCreateOrderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("CreateOrder"),
+			Procedure:  OrderServiceCreateOrderProcedure,
+		}
+	})
+	orderServiceGetOrderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("GetOrder"),
+			Procedure:  OrderServiceGetOrderProcedure,
+		}
+	})
+	orderServiceListOrdersSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("ListOrders"),
+			Procedure:  OrderServiceListOrdersProcedure,
+		}
+	})
+	orderServiceConfirmOrderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("ConfirmOrder"),
+			Procedure:  OrderServiceConfirmOrderProcedure,
+		}
+	})
+	orderServiceApproveOrderSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods().ByName("ApproveOrder"),
+			Procedure:  OrderServiceApproveOrderProcedure,
+		}
+	})
 )
 
 // OrderServiceClient is a client for the bismar.orders.v1.OrderService service.
 type OrderServiceClient interface {
-	CreateOrder(context.Context, *connect.Request[v1.CreateOrderRequest]) (*connect.Response[v1.CreateOrderResponse], error)
-	GetOrder(context.Context, *connect.Request[v1.GetOrderRequest]) (*connect.Response[v1.GetOrderResponse], error)
-	ListOrders(context.Context, *connect.Request[v1.ListOrdersRequest]) (*connect.Response[v1.ListOrdersResponse], error)
+	CreateOrder(context.Context, *v1.CreateOrderRequest) (*v1.CreateOrderResponse, error)
+	GetOrder(context.Context, *v1.GetOrderRequest) (*v1.GetOrderResponse, error)
+	ListOrders(context.Context, *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error)
 	// Вызывается activity Temporal после резерва и (при необходимости) одобрения.
-	ConfirmOrder(context.Context, *connect.Request[v1.ConfirmOrderRequest]) (*connect.Response[v1.ConfirmOrderResponse], error)
+	ConfirmOrder(context.Context, *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error)
 	// Вызывается из web: отправляет сигнал одобрения в workflow Temporal.
 	// Требует роль commercial_director — проверяется в api-gateway и в сервисе.
-	ApproveOrder(context.Context, *connect.Request[v1.ApproveOrderRequest]) (*connect.Response[v1.ApproveOrderResponse], error)
+	ApproveOrder(context.Context, *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error)
 }
 
-// NewOrderServiceClient constructs a client for the bismar.orders.v1.OrderService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewOrderServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) OrderServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	orderServiceMethods := v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods()
-	return &orderServiceClient{
-		createOrder: connect.NewClient[v1.CreateOrderRequest, v1.CreateOrderResponse](
-			httpClient,
-			baseURL+OrderServiceCreateOrderProcedure,
-			connect.WithSchema(orderServiceMethods.ByName("CreateOrder")),
-			connect.WithClientOptions(opts...),
-		),
-		getOrder: connect.NewClient[v1.GetOrderRequest, v1.GetOrderResponse](
-			httpClient,
-			baseURL+OrderServiceGetOrderProcedure,
-			connect.WithSchema(orderServiceMethods.ByName("GetOrder")),
-			connect.WithClientOptions(opts...),
-		),
-		listOrders: connect.NewClient[v1.ListOrdersRequest, v1.ListOrdersResponse](
-			httpClient,
-			baseURL+OrderServiceListOrdersProcedure,
-			connect.WithSchema(orderServiceMethods.ByName("ListOrders")),
-			connect.WithClientOptions(opts...),
-		),
-		confirmOrder: connect.NewClient[v1.ConfirmOrderRequest, v1.ConfirmOrderResponse](
-			httpClient,
-			baseURL+OrderServiceConfirmOrderProcedure,
-			connect.WithSchema(orderServiceMethods.ByName("ConfirmOrder")),
-			connect.WithClientOptions(opts...),
-		),
-		approveOrder: connect.NewClient[v1.ApproveOrderRequest, v1.ApproveOrderResponse](
-			httpClient,
-			baseURL+OrderServiceApproveOrderProcedure,
-			connect.WithSchema(orderServiceMethods.ByName("ApproveOrder")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// orderServiceClient implements OrderServiceClient.
-type orderServiceClient struct {
-	createOrder  *connect.Client[v1.CreateOrderRequest, v1.CreateOrderResponse]
-	getOrder     *connect.Client[v1.GetOrderRequest, v1.GetOrderResponse]
-	listOrders   *connect.Client[v1.ListOrdersRequest, v1.ListOrdersResponse]
-	confirmOrder *connect.Client[v1.ConfirmOrderRequest, v1.ConfirmOrderResponse]
-	approveOrder *connect.Client[v1.ApproveOrderRequest, v1.ApproveOrderResponse]
-}
-
-// CreateOrder calls bismar.orders.v1.OrderService.CreateOrder.
-func (c *orderServiceClient) CreateOrder(ctx context.Context, req *connect.Request[v1.CreateOrderRequest]) (*connect.Response[v1.CreateOrderResponse], error) {
-	return c.createOrder.CallUnary(ctx, req)
-}
-
-// GetOrder calls bismar.orders.v1.OrderService.GetOrder.
-func (c *orderServiceClient) GetOrder(ctx context.Context, req *connect.Request[v1.GetOrderRequest]) (*connect.Response[v1.GetOrderResponse], error) {
-	return c.getOrder.CallUnary(ctx, req)
-}
-
-// ListOrders calls bismar.orders.v1.OrderService.ListOrders.
-func (c *orderServiceClient) ListOrders(ctx context.Context, req *connect.Request[v1.ListOrdersRequest]) (*connect.Response[v1.ListOrdersResponse], error) {
-	return c.listOrders.CallUnary(ctx, req)
-}
-
-// ConfirmOrder calls bismar.orders.v1.OrderService.ConfirmOrder.
-func (c *orderServiceClient) ConfirmOrder(ctx context.Context, req *connect.Request[v1.ConfirmOrderRequest]) (*connect.Response[v1.ConfirmOrderResponse], error) {
-	return c.confirmOrder.CallUnary(ctx, req)
-}
-
-// ApproveOrder calls bismar.orders.v1.OrderService.ApproveOrder.
-func (c *orderServiceClient) ApproveOrder(ctx context.Context, req *connect.Request[v1.ApproveOrderRequest]) (*connect.Response[v1.ApproveOrderResponse], error) {
-	return c.approveOrder.CallUnary(ctx, req)
+// NewOrderServiceClient constructs a client for the bismar.orders.v1.OrderService service. Multiple
+// service clients may share a single connect.Client.
+func NewOrderServiceClient(client *connect.Client) OrderServiceClient {
+	return &orderServiceClient{client: client}
 }
 
 // OrderServiceHandler is an implementation of the bismar.orders.v1.OrderService service.
 type OrderServiceHandler interface {
-	CreateOrder(context.Context, *connect.Request[v1.CreateOrderRequest]) (*connect.Response[v1.CreateOrderResponse], error)
-	GetOrder(context.Context, *connect.Request[v1.GetOrderRequest]) (*connect.Response[v1.GetOrderResponse], error)
-	ListOrders(context.Context, *connect.Request[v1.ListOrdersRequest]) (*connect.Response[v1.ListOrdersResponse], error)
+	CreateOrder(context.Context, *v1.CreateOrderRequest) (*v1.CreateOrderResponse, error)
+	GetOrder(context.Context, *v1.GetOrderRequest) (*v1.GetOrderResponse, error)
+	ListOrders(context.Context, *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error)
 	// Вызывается activity Temporal после резерва и (при необходимости) одобрения.
-	ConfirmOrder(context.Context, *connect.Request[v1.ConfirmOrderRequest]) (*connect.Response[v1.ConfirmOrderResponse], error)
+	ConfirmOrder(context.Context, *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error)
 	// Вызывается из web: отправляет сигнал одобрения в workflow Temporal.
 	// Требует роль commercial_director — проверяется в api-gateway и в сервисе.
-	ApproveOrder(context.Context, *connect.Request[v1.ApproveOrderRequest]) (*connect.Response[v1.ApproveOrderResponse], error)
+	ApproveOrder(context.Context, *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error)
 }
 
-// NewOrderServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewOrderServiceHandler(svc OrderServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	orderServiceMethods := v1.File_bismar_orders_v1_orders_proto.Services().ByName("OrderService").Methods()
-	orderServiceCreateOrderHandler := connect.NewUnaryHandler(
-		OrderServiceCreateOrderProcedure,
-		svc.CreateOrder,
-		connect.WithSchema(orderServiceMethods.ByName("CreateOrder")),
-		connect.WithHandlerOptions(opts...),
+// RegisterOrderServiceHandler registers svc as the bismar.orders.v1.OrderService implementation on
+// server.
+func RegisterOrderServiceHandler(server *connect.Server, svc OrderServiceHandler) {
+	adapter := orderServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: orderServiceCreateOrderSpec(), Handler: adapter.createOrder},
+		connect.Method{Spec: orderServiceGetOrderSpec(), Handler: adapter.getOrder},
+		connect.Method{Spec: orderServiceListOrdersSpec(), Handler: adapter.listOrders},
+		connect.Method{Spec: orderServiceConfirmOrderSpec(), Handler: adapter.confirmOrder},
+		connect.Method{Spec: orderServiceApproveOrderSpec(), Handler: adapter.approveOrder},
 	)
-	orderServiceGetOrderHandler := connect.NewUnaryHandler(
-		OrderServiceGetOrderProcedure,
-		svc.GetOrder,
-		connect.WithSchema(orderServiceMethods.ByName("GetOrder")),
-		connect.WithHandlerOptions(opts...),
-	)
-	orderServiceListOrdersHandler := connect.NewUnaryHandler(
-		OrderServiceListOrdersProcedure,
-		svc.ListOrders,
-		connect.WithSchema(orderServiceMethods.ByName("ListOrders")),
-		connect.WithHandlerOptions(opts...),
-	)
-	orderServiceConfirmOrderHandler := connect.NewUnaryHandler(
-		OrderServiceConfirmOrderProcedure,
-		svc.ConfirmOrder,
-		connect.WithSchema(orderServiceMethods.ByName("ConfirmOrder")),
-		connect.WithHandlerOptions(opts...),
-	)
-	orderServiceApproveOrderHandler := connect.NewUnaryHandler(
-		OrderServiceApproveOrderProcedure,
-		svc.ApproveOrder,
-		connect.WithSchema(orderServiceMethods.ByName("ApproveOrder")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bismar.orders.v1.OrderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case OrderServiceCreateOrderProcedure:
-			orderServiceCreateOrderHandler.ServeHTTP(w, r)
-		case OrderServiceGetOrderProcedure:
-			orderServiceGetOrderHandler.ServeHTTP(w, r)
-		case OrderServiceListOrdersProcedure:
-			orderServiceListOrdersHandler.ServeHTTP(w, r)
-		case OrderServiceConfirmOrderProcedure:
-			orderServiceConfirmOrderHandler.ServeHTTP(w, r)
-		case OrderServiceApproveOrderProcedure:
-			orderServiceApproveOrderHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedOrderServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedOrderServiceHandler struct{}
 
-func (UnimplementedOrderServiceHandler) CreateOrder(context.Context, *connect.Request[v1.CreateOrderRequest]) (*connect.Response[v1.CreateOrderResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.orders.v1.OrderService.CreateOrder is not implemented"))
+func (UnimplementedOrderServiceHandler) CreateOrder(context.Context, *v1.CreateOrderRequest) (*v1.CreateOrderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.CreateOrder is not implemented")
 }
 
-func (UnimplementedOrderServiceHandler) GetOrder(context.Context, *connect.Request[v1.GetOrderRequest]) (*connect.Response[v1.GetOrderResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.orders.v1.OrderService.GetOrder is not implemented"))
+func (UnimplementedOrderServiceHandler) GetOrder(context.Context, *v1.GetOrderRequest) (*v1.GetOrderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.GetOrder is not implemented")
 }
 
-func (UnimplementedOrderServiceHandler) ListOrders(context.Context, *connect.Request[v1.ListOrdersRequest]) (*connect.Response[v1.ListOrdersResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.orders.v1.OrderService.ListOrders is not implemented"))
+func (UnimplementedOrderServiceHandler) ListOrders(context.Context, *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.ListOrders is not implemented")
 }
 
-func (UnimplementedOrderServiceHandler) ConfirmOrder(context.Context, *connect.Request[v1.ConfirmOrderRequest]) (*connect.Response[v1.ConfirmOrderResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.orders.v1.OrderService.ConfirmOrder is not implemented"))
+func (UnimplementedOrderServiceHandler) ConfirmOrder(context.Context, *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.ConfirmOrder is not implemented")
 }
 
-func (UnimplementedOrderServiceHandler) ApproveOrder(context.Context, *connect.Request[v1.ApproveOrderRequest]) (*connect.Response[v1.ApproveOrderResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.orders.v1.OrderService.ApproveOrder is not implemented"))
+func (UnimplementedOrderServiceHandler) ApproveOrder(context.Context, *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.orders.v1.OrderService.ApproveOrder is not implemented")
+}
+
+type orderServiceClient struct {
+	client *connect.Client
+}
+
+func (c *orderServiceClient) CreateOrder(ctx context.Context, req *v1.CreateOrderRequest) (*v1.CreateOrderResponse, error) {
+	var res v1.CreateOrderResponse
+	if err := c.client.CallUnary(ctx, orderServiceCreateOrderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orderServiceClient) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*v1.GetOrderResponse, error) {
+	var res v1.GetOrderResponse
+	if err := c.client.CallUnary(ctx, orderServiceGetOrderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orderServiceClient) ListOrders(ctx context.Context, req *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error) {
+	var res v1.ListOrdersResponse
+	if err := c.client.CallUnary(ctx, orderServiceListOrdersSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orderServiceClient) ConfirmOrder(ctx context.Context, req *v1.ConfirmOrderRequest) (*v1.ConfirmOrderResponse, error) {
+	var res v1.ConfirmOrderResponse
+	if err := c.client.CallUnary(ctx, orderServiceConfirmOrderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *orderServiceClient) ApproveOrder(ctx context.Context, req *v1.ApproveOrderRequest) (*v1.ApproveOrderResponse, error) {
+	var res v1.ApproveOrderResponse
+	if err := c.client.CallUnary(ctx, orderServiceApproveOrderSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type orderServiceHandler struct{ svc OrderServiceHandler }
+
+func (h orderServiceHandler) createOrder(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.CreateOrderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.CreateOrder(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orderServiceHandler) getOrder(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetOrderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetOrder(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orderServiceHandler) listOrders(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListOrdersRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListOrders(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orderServiceHandler) confirmOrder(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ConfirmOrderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ConfirmOrder(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h orderServiceHandler) approveOrder(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ApproveOrderRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ApproveOrder(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

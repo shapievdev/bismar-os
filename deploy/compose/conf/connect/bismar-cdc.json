@@ -1,0 +1,44 @@
+{
+  "name": "bismar-cdc",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "tasks.max": "1",
+
+    "database.hostname": "${POSTGRES_HOST}",
+    "database.port": "5432",
+    "database.user": "${DEBEZIUM_USER}",
+    "database.password": "${DEBEZIUM_PASSWORD}",
+    "database.dbname": "${POSTGRES_DB}",
+    "topic.prefix": "cdc",
+
+    "plugin.name": "pgoutput",
+    "publication.name": "bismar_cdc_pub",
+    "publication.autocreate.mode": "disabled",
+    "slot.name": "bismar_cdc_slot",
+    "slot.drop.on.stop": "false",
+
+    "table.include.list": "public.customers,public.orders,public.order_items,public.products,public.stock",
+    "snapshot.mode": "initial",
+
+    "decimal.handling.mode": "string",
+    "time.precision.mode": "connect",
+    "binary.handling.mode": "base64",
+
+    "heartbeat.interval.ms": "10000",
+    "heartbeat.action.query": "SELECT 1",
+
+    "transforms": "unwrap",
+    "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+    "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
+    "transforms.unwrap.add.fields": "op,ts_ms,source.lsn,source.table",
+
+    "key.converter": "io.confluent.connect.avro.AvroConverter",
+    "key.converter.schema.registry.url": "${SCHEMA_REGISTRY_URL}",
+    "value.converter": "io.confluent.connect.avro.AvroConverter",
+    "value.converter.schema.registry.url": "${SCHEMA_REGISTRY_URL}",
+
+    "errors.tolerance": "none",
+    "errors.log.enable": "true",
+    "errors.log.include.messages": "true"
+  }
+}

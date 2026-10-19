@@ -202,6 +202,96 @@ func (x *GetProductResponse) GetProduct() *Product {
 	return nil
 }
 
+type GetProductsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Skus          []string               `protobuf:"bytes,1,rep,name=skus,proto3" json:"skus,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProductsRequest) Reset() {
+	*x = GetProductsRequest{}
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProductsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProductsRequest) ProtoMessage() {}
+
+func (x *GetProductsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProductsRequest.ProtoReflect.Descriptor instead.
+func (*GetProductsRequest) Descriptor() ([]byte, []int) {
+	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *GetProductsRequest) GetSkus() []string {
+	if x != nil {
+		return x.Skus
+	}
+	return nil
+}
+
+type GetProductsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ключ — SKU. Отсутствующий SKU просто не попадает в map: вызывающая
+	// сторона решает, считать это ошибкой или нет.
+	Products      map[string]*Product `protobuf:"bytes,1,rep,name=products,proto3" json:"products,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProductsResponse) Reset() {
+	*x = GetProductsResponse{}
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProductsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProductsResponse) ProtoMessage() {}
+
+func (x *GetProductsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProductsResponse.ProtoReflect.Descriptor instead.
+func (*GetProductsResponse) Descriptor() ([]byte, []int) {
+	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetProductsResponse) GetProducts() map[string]*Product {
+	if x != nil {
+		return x.Products
+	}
+	return nil
+}
+
 type ListProductsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Category      string                 `protobuf:"bytes,1,opt,name=category,proto3" json:"category,omitempty"`
@@ -213,7 +303,7 @@ type ListProductsRequest struct {
 
 func (x *ListProductsRequest) Reset() {
 	*x = ListProductsRequest{}
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[3]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -225,7 +315,7 @@ func (x *ListProductsRequest) String() string {
 func (*ListProductsRequest) ProtoMessage() {}
 
 func (x *ListProductsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[3]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -238,7 +328,7 @@ func (x *ListProductsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProductsRequest.ProtoReflect.Descriptor instead.
 func (*ListProductsRequest) Descriptor() ([]byte, []int) {
-	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{3}
+	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListProductsRequest) GetCategory() string {
@@ -272,7 +362,7 @@ type ListProductsResponse struct {
 
 func (x *ListProductsResponse) Reset() {
 	*x = ListProductsResponse{}
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[4]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -284,7 +374,7 @@ func (x *ListProductsResponse) String() string {
 func (*ListProductsResponse) ProtoMessage() {}
 
 func (x *ListProductsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[4]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -297,7 +387,7 @@ func (x *ListProductsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListProductsResponse.ProtoReflect.Descriptor instead.
 func (*ListProductsResponse) Descriptor() ([]byte, []int) {
-	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{4}
+	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListProductsResponse) GetProducts() []*Product {
@@ -325,7 +415,7 @@ type GetPricesRequest struct {
 
 func (x *GetPricesRequest) Reset() {
 	*x = GetPricesRequest{}
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[5]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -337,7 +427,7 @@ func (x *GetPricesRequest) String() string {
 func (*GetPricesRequest) ProtoMessage() {}
 
 func (x *GetPricesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[5]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -350,7 +440,7 @@ func (x *GetPricesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPricesRequest.ProtoReflect.Descriptor instead.
 func (*GetPricesRequest) Descriptor() ([]byte, []int) {
-	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{5}
+	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetPricesRequest) GetSkus() []string {
@@ -376,7 +466,7 @@ type GetPricesResponse struct {
 
 func (x *GetPricesResponse) Reset() {
 	*x = GetPricesResponse{}
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[6]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -388,7 +478,7 @@ func (x *GetPricesResponse) String() string {
 func (*GetPricesResponse) ProtoMessage() {}
 
 func (x *GetPricesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[6]
+	mi := &file_bismar_catalog_v1_catalog_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -401,7 +491,7 @@ func (x *GetPricesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPricesResponse.ProtoReflect.Descriptor instead.
 func (*GetPricesResponse) Descriptor() ([]byte, []int) {
-	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{6}
+	return file_bismar_catalog_v1_catalog_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *GetPricesResponse) GetPrices() map[string]*v1.Money {
@@ -427,7 +517,14 @@ const file_bismar_catalog_v1_catalog_proto_rawDesc = "" +
 	"\x11GetProductRequest\x12\x10\n" +
 	"\x03sku\x18\x01 \x01(\tR\x03sku\"J\n" +
 	"\x12GetProductResponse\x124\n" +
-	"\aproduct\x18\x01 \x01(\v2\x1a.bismar.catalog.v1.ProductR\aproduct\"|\n" +
+	"\aproduct\x18\x01 \x01(\v2\x1a.bismar.catalog.v1.ProductR\aproduct\"(\n" +
+	"\x12GetProductsRequest\x12\x12\n" +
+	"\x04skus\x18\x01 \x03(\tR\x04skus\"\xc0\x01\n" +
+	"\x13GetProductsResponse\x12P\n" +
+	"\bproducts\x18\x01 \x03(\v24.bismar.catalog.v1.GetProductsResponse.ProductsEntryR\bproducts\x1aW\n" +
+	"\rProductsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x120\n" +
+	"\x05value\x18\x02 \x01(\v2\x1a.bismar.catalog.v1.ProductR\x05value:\x028\x01\"|\n" +
 	"\x13ListProductsRequest\x12\x1a\n" +
 	"\bcategory\x18\x01 \x01(\tR\bcategory\x12\x1d\n" +
 	"\n" +
@@ -444,10 +541,11 @@ const file_bismar_catalog_v1_catalog_proto_rawDesc = "" +
 	"\x06prices\x18\x01 \x03(\v20.bismar.catalog.v1.GetPricesResponse.PricesEntryR\x06prices\x1aR\n" +
 	"\vPricesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
-	"\x05value\x18\x02 \x01(\v2\x17.bismar.common.v1.MoneyR\x05value:\x028\x012\xa4\x02\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.bismar.common.v1.MoneyR\x05value:\x028\x012\x82\x03\n" +
 	"\x0eCatalogService\x12Y\n" +
 	"\n" +
-	"GetProduct\x12$.bismar.catalog.v1.GetProductRequest\x1a%.bismar.catalog.v1.GetProductResponse\x12_\n" +
+	"GetProduct\x12$.bismar.catalog.v1.GetProductRequest\x1a%.bismar.catalog.v1.GetProductResponse\x12\\\n" +
+	"\vGetProducts\x12%.bismar.catalog.v1.GetProductsRequest\x1a&.bismar.catalog.v1.GetProductsResponse\x12_\n" +
 	"\fListProducts\x12&.bismar.catalog.v1.ListProductsRequest\x1a'.bismar.catalog.v1.ListProductsResponse\x12V\n" +
 	"\tGetPrices\x12#.bismar.catalog.v1.GetPricesRequest\x1a$.bismar.catalog.v1.GetPricesResponseB\xc5\x01\n" +
 	"\x15com.bismar.catalog.v1B\fCatalogProtoP\x01Z8pro.bismar/aios/services/gen/bismar/catalog/v1;catalogv1\xa2\x02\x03BCX\xaa\x02\x11Bismar.Catalog.V1\xca\x02\x11Bismar\\Catalog\\V1\xe2\x02\x1dBismar\\Catalog\\V1\\GPBMetadata\xea\x02\x13Bismar::Catalog::V1b\x06proto3"
@@ -464,40 +562,47 @@ func file_bismar_catalog_v1_catalog_proto_rawDescGZIP() []byte {
 	return file_bismar_catalog_v1_catalog_proto_rawDescData
 }
 
-var file_bismar_catalog_v1_catalog_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_bismar_catalog_v1_catalog_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_bismar_catalog_v1_catalog_proto_goTypes = []any{
 	(*Product)(nil),              // 0: bismar.catalog.v1.Product
 	(*GetProductRequest)(nil),    // 1: bismar.catalog.v1.GetProductRequest
 	(*GetProductResponse)(nil),   // 2: bismar.catalog.v1.GetProductResponse
-	(*ListProductsRequest)(nil),  // 3: bismar.catalog.v1.ListProductsRequest
-	(*ListProductsResponse)(nil), // 4: bismar.catalog.v1.ListProductsResponse
-	(*GetPricesRequest)(nil),     // 5: bismar.catalog.v1.GetPricesRequest
-	(*GetPricesResponse)(nil),    // 6: bismar.catalog.v1.GetPricesResponse
-	nil,                          // 7: bismar.catalog.v1.GetPricesResponse.PricesEntry
-	(*v1.Money)(nil),             // 8: bismar.common.v1.Money
-	(*v1.Page)(nil),              // 9: bismar.common.v1.Page
-	(*v1.PageInfo)(nil),          // 10: bismar.common.v1.PageInfo
+	(*GetProductsRequest)(nil),   // 3: bismar.catalog.v1.GetProductsRequest
+	(*GetProductsResponse)(nil),  // 4: bismar.catalog.v1.GetProductsResponse
+	(*ListProductsRequest)(nil),  // 5: bismar.catalog.v1.ListProductsRequest
+	(*ListProductsResponse)(nil), // 6: bismar.catalog.v1.ListProductsResponse
+	(*GetPricesRequest)(nil),     // 7: bismar.catalog.v1.GetPricesRequest
+	(*GetPricesResponse)(nil),    // 8: bismar.catalog.v1.GetPricesResponse
+	nil,                          // 9: bismar.catalog.v1.GetProductsResponse.ProductsEntry
+	nil,                          // 10: bismar.catalog.v1.GetPricesResponse.PricesEntry
+	(*v1.Money)(nil),             // 11: bismar.common.v1.Money
+	(*v1.Page)(nil),              // 12: bismar.common.v1.Page
+	(*v1.PageInfo)(nil),          // 13: bismar.common.v1.PageInfo
 }
 var file_bismar_catalog_v1_catalog_proto_depIdxs = []int32{
-	8,  // 0: bismar.catalog.v1.Product.price:type_name -> bismar.common.v1.Money
-	8,  // 1: bismar.catalog.v1.Product.cost:type_name -> bismar.common.v1.Money
+	11, // 0: bismar.catalog.v1.Product.price:type_name -> bismar.common.v1.Money
+	11, // 1: bismar.catalog.v1.Product.cost:type_name -> bismar.common.v1.Money
 	0,  // 2: bismar.catalog.v1.GetProductResponse.product:type_name -> bismar.catalog.v1.Product
-	9,  // 3: bismar.catalog.v1.ListProductsRequest.page:type_name -> bismar.common.v1.Page
-	0,  // 4: bismar.catalog.v1.ListProductsResponse.products:type_name -> bismar.catalog.v1.Product
-	10, // 5: bismar.catalog.v1.ListProductsResponse.page_info:type_name -> bismar.common.v1.PageInfo
-	7,  // 6: bismar.catalog.v1.GetPricesResponse.prices:type_name -> bismar.catalog.v1.GetPricesResponse.PricesEntry
-	8,  // 7: bismar.catalog.v1.GetPricesResponse.PricesEntry.value:type_name -> bismar.common.v1.Money
-	1,  // 8: bismar.catalog.v1.CatalogService.GetProduct:input_type -> bismar.catalog.v1.GetProductRequest
-	3,  // 9: bismar.catalog.v1.CatalogService.ListProducts:input_type -> bismar.catalog.v1.ListProductsRequest
-	5,  // 10: bismar.catalog.v1.CatalogService.GetPrices:input_type -> bismar.catalog.v1.GetPricesRequest
-	2,  // 11: bismar.catalog.v1.CatalogService.GetProduct:output_type -> bismar.catalog.v1.GetProductResponse
-	4,  // 12: bismar.catalog.v1.CatalogService.ListProducts:output_type -> bismar.catalog.v1.ListProductsResponse
-	6,  // 13: bismar.catalog.v1.CatalogService.GetPrices:output_type -> bismar.catalog.v1.GetPricesResponse
-	11, // [11:14] is the sub-list for method output_type
-	8,  // [8:11] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	9,  // 3: bismar.catalog.v1.GetProductsResponse.products:type_name -> bismar.catalog.v1.GetProductsResponse.ProductsEntry
+	12, // 4: bismar.catalog.v1.ListProductsRequest.page:type_name -> bismar.common.v1.Page
+	0,  // 5: bismar.catalog.v1.ListProductsResponse.products:type_name -> bismar.catalog.v1.Product
+	13, // 6: bismar.catalog.v1.ListProductsResponse.page_info:type_name -> bismar.common.v1.PageInfo
+	10, // 7: bismar.catalog.v1.GetPricesResponse.prices:type_name -> bismar.catalog.v1.GetPricesResponse.PricesEntry
+	0,  // 8: bismar.catalog.v1.GetProductsResponse.ProductsEntry.value:type_name -> bismar.catalog.v1.Product
+	11, // 9: bismar.catalog.v1.GetPricesResponse.PricesEntry.value:type_name -> bismar.common.v1.Money
+	1,  // 10: bismar.catalog.v1.CatalogService.GetProduct:input_type -> bismar.catalog.v1.GetProductRequest
+	3,  // 11: bismar.catalog.v1.CatalogService.GetProducts:input_type -> bismar.catalog.v1.GetProductsRequest
+	5,  // 12: bismar.catalog.v1.CatalogService.ListProducts:input_type -> bismar.catalog.v1.ListProductsRequest
+	7,  // 13: bismar.catalog.v1.CatalogService.GetPrices:input_type -> bismar.catalog.v1.GetPricesRequest
+	2,  // 14: bismar.catalog.v1.CatalogService.GetProduct:output_type -> bismar.catalog.v1.GetProductResponse
+	4,  // 15: bismar.catalog.v1.CatalogService.GetProducts:output_type -> bismar.catalog.v1.GetProductsResponse
+	6,  // 16: bismar.catalog.v1.CatalogService.ListProducts:output_type -> bismar.catalog.v1.ListProductsResponse
+	8,  // 17: bismar.catalog.v1.CatalogService.GetPrices:output_type -> bismar.catalog.v1.GetPricesResponse
+	14, // [14:18] is the sub-list for method output_type
+	10, // [10:14] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_bismar_catalog_v1_catalog_proto_init() }
@@ -511,7 +616,7 @@ func file_bismar_catalog_v1_catalog_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bismar_catalog_v1_catalog_proto_rawDesc), len(file_bismar_catalog_v1_catalog_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

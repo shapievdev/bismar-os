@@ -22,6 +22,16 @@ message GetProductResponse {
   Product product = 1;
 }
 
+message GetProductsRequest {
+  repeated string skus = 1;
+}
+
+message GetProductsResponse {
+  // Ключ — SKU. Отсутствующий SKU просто не попадает в map: вызывающая
+  // сторона решает, считать это ошибкой или нет.
+  map<string, Product> products = 1;
+}
+
 message ListProductsRequest {
   string category = 1;
   string name_query = 2;
@@ -45,6 +55,9 @@ message GetPricesResponse {
 
 service CatalogService {
   rpc GetProduct(GetProductRequest) returns (GetProductResponse);
+  // Пакетное чтение: orders-svc берёт категорию и себестоимость по всем
+  // позициям заказа одним вызовом, а не N запросами GetProduct.
+  rpc GetProducts(GetProductsRequest) returns (GetProductsResponse);
   rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
   rpc GetPrices(GetPricesRequest) returns (GetPricesResponse);
 }

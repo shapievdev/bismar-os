@@ -1,0 +1,31 @@
+# Dynamic config Temporal для локального окружения.
+# Полный список ключей: temporal-server validate-dynamic-config <file>
+
+# Расширенная видимость позволяет искать workflow по кастомным атрибутам
+# (например, по order_id) в Temporal UI.
+system.enableReadFromSecondaryVisibility:
+  - value: false
+
+# Длинные ожидания человеческого сигнала (одобрение коммерческого директора)
+# не должны упираться в лимит открытых workflow.
+limit.maxIDLength:
+  - value: 255
+frontend.workflowIDLimit:
+  - value: 255
+
+# На ноутбуке частый поллинг матчинга даёт заметную нагрузку на CPU.
+matching.numTaskqueueReadPartitions:
+  - value: 2
+matching.numTaskqueueWritePartitions:
+  - value: 2
+
+history.persistenceMaxQPS:
+  - value: 300
+frontend.persistenceMaxQPS:
+  - value: 300
+
+# Архивация локально не нужна.
+history.archival.state:
+  - value: "disabled"
+visibility.archival.state:
+  - value: "disabled"

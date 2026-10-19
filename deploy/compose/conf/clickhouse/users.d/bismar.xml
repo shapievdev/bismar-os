@@ -1,0 +1,38 @@
+<clickhouse>
+    <profiles>
+        <default>
+            <!-- Лимиты под контейнер на 1.5 ГБ. Запрос, который не вмещается,
+                 должен падать с понятной ошибкой, а не убивать сервер по OOM. -->
+            <max_memory_usage>1000000000</max_memory_usage>
+            <max_bytes_before_external_group_by>500000000</max_bytes_before_external_group_by>
+            <max_execution_time>300</max_execution_time>
+            <max_threads>4</max_threads>
+            <!-- Flink и dbt пишут батчами; асинхронные вставки нужны
+                 Kafka-engine-пути и loadgen-у. -->
+            <async_insert>1</async_insert>
+            <wait_for_async_insert>1</wait_for_async_insert>
+            <async_insert_busy_timeout_ms>200</async_insert_busy_timeout_ms>
+            <!-- Дедупликация вставок по контрольной сумме блока: вместе с
+                 ReplacingMergeTree даёт идемпотентность записи из Flink. -->
+            <insert_deduplicate>1</insert_deduplicate>
+        </default>
+        <readonly>
+            <readonly>1</readonly>
+            <max_execution_time>60</max_execution_time>
+        </readonly>
+    </profiles>
+
+    <users>
+        <!-- Пользователь default остаётся только для внутренних проверок
+             и доступен лишь с localhost. Рабочий пользователь — bismar,
+             он создаётся переменными CLICKHOUSE_USER/CLICKHOUSE_PASSWORD. -->
+        <default>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+        </default>
+    </users>
+</clickhouse>

@@ -5,163 +5,206 @@
 package catalogv1connect
 
 import (
-	connect "connectrpc.com/connect"
+	connect "connectrpc.com/connect/v2"
 	context "context"
-	errors "errors"
-	http "net/http"
 	v1 "pro.bismar/aios/services/gen/bismar/catalog/v1"
-	strings "strings"
+	sync "sync"
 )
-
-// This is a compile-time assertion to ensure that this generated file and the connect package are
-// compatible. If you get a compiler error that this constant is not defined, this code was
-// generated with a version of connect newer than the one compiled into your binary. You can fix the
-// problem by either regenerating this code with an older version of connect or updating the connect
-// version compiled into your binary.
-const _ = connect.IsAtLeastVersion1_13_0
 
 const (
 	// CatalogServiceName is the fully-qualified name of the CatalogService service.
 	CatalogServiceName = "bismar.catalog.v1.CatalogService"
 )
 
-// These constants are the fully-qualified names of the RPCs defined in this package. They're
-// exposed at runtime as Spec.Procedure and as the final two segments of the HTTP route.
+// These constants are the procedure names of the RPCs defined in this package. They're exposed at
+// runtime as Spec.Procedure and as the final two segments of the HTTP route.
 //
 // Note that these are different from the fully-qualified method names used by
 // google.golang.org/protobuf/reflect/protoreflect. To convert from these constants to
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
-	// CatalogServiceGetProductProcedure is the fully-qualified name of the CatalogService's GetProduct
-	// RPC.
+	// CatalogServiceGetProductProcedure is the procedure name of the CatalogService's GetProduct RPC.
 	CatalogServiceGetProductProcedure = "/bismar.catalog.v1.CatalogService/GetProduct"
-	// CatalogServiceListProductsProcedure is the fully-qualified name of the CatalogService's
-	// ListProducts RPC.
-	CatalogServiceListProductsProcedure = "/bismar.catalog.v1.CatalogService/ListProducts"
-	// CatalogServiceGetPricesProcedure is the fully-qualified name of the CatalogService's GetPrices
+	// CatalogServiceGetProductsProcedure is the procedure name of the CatalogService's GetProducts RPC.
+	CatalogServiceGetProductsProcedure = "/bismar.catalog.v1.CatalogService/GetProducts"
+	// CatalogServiceListProductsProcedure is the procedure name of the CatalogService's ListProducts
 	// RPC.
+	CatalogServiceListProductsProcedure = "/bismar.catalog.v1.CatalogService/ListProducts"
+	// CatalogServiceGetPricesProcedure is the procedure name of the CatalogService's GetPrices RPC.
 	CatalogServiceGetPricesProcedure = "/bismar.catalog.v1.CatalogService/GetPrices"
+)
+
+var (
+	catalogServiceGetProductSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_catalog_v1_catalog_proto.Services().ByName("CatalogService").Methods().ByName("GetProduct"),
+			Procedure:  CatalogServiceGetProductProcedure,
+		}
+	})
+	catalogServiceGetProductsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_catalog_v1_catalog_proto.Services().ByName("CatalogService").Methods().ByName("GetProducts"),
+			Procedure:  CatalogServiceGetProductsProcedure,
+		}
+	})
+	catalogServiceListProductsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_catalog_v1_catalog_proto.Services().ByName("CatalogService").Methods().ByName("ListProducts"),
+			Procedure:  CatalogServiceListProductsProcedure,
+		}
+	})
+	catalogServiceGetPricesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_bismar_catalog_v1_catalog_proto.Services().ByName("CatalogService").Methods().ByName("GetPrices"),
+			Procedure:  CatalogServiceGetPricesProcedure,
+		}
+	})
 )
 
 // CatalogServiceClient is a client for the bismar.catalog.v1.CatalogService service.
 type CatalogServiceClient interface {
-	GetProduct(context.Context, *connect.Request[v1.GetProductRequest]) (*connect.Response[v1.GetProductResponse], error)
-	ListProducts(context.Context, *connect.Request[v1.ListProductsRequest]) (*connect.Response[v1.ListProductsResponse], error)
-	GetPrices(context.Context, *connect.Request[v1.GetPricesRequest]) (*connect.Response[v1.GetPricesResponse], error)
+	GetProduct(context.Context, *v1.GetProductRequest) (*v1.GetProductResponse, error)
+	// Пакетное чтение: orders-svc берёт категорию и себестоимость по всем
+	// позициям заказа одним вызовом, а не N запросами GetProduct.
+	GetProducts(context.Context, *v1.GetProductsRequest) (*v1.GetProductsResponse, error)
+	ListProducts(context.Context, *v1.ListProductsRequest) (*v1.ListProductsResponse, error)
+	GetPrices(context.Context, *v1.GetPricesRequest) (*v1.GetPricesResponse, error)
 }
 
-// NewCatalogServiceClient constructs a client for the bismar.catalog.v1.CatalogService service. By
-// default, it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses,
-// and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the
-// connect.WithGRPC() or connect.WithGRPCWeb() options.
-//
-// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
-// http://api.acme.com or https://acme.com/grpc).
-func NewCatalogServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) CatalogServiceClient {
-	baseURL = strings.TrimRight(baseURL, "/")
-	catalogServiceMethods := v1.File_bismar_catalog_v1_catalog_proto.Services().ByName("CatalogService").Methods()
-	return &catalogServiceClient{
-		getProduct: connect.NewClient[v1.GetProductRequest, v1.GetProductResponse](
-			httpClient,
-			baseURL+CatalogServiceGetProductProcedure,
-			connect.WithSchema(catalogServiceMethods.ByName("GetProduct")),
-			connect.WithClientOptions(opts...),
-		),
-		listProducts: connect.NewClient[v1.ListProductsRequest, v1.ListProductsResponse](
-			httpClient,
-			baseURL+CatalogServiceListProductsProcedure,
-			connect.WithSchema(catalogServiceMethods.ByName("ListProducts")),
-			connect.WithClientOptions(opts...),
-		),
-		getPrices: connect.NewClient[v1.GetPricesRequest, v1.GetPricesResponse](
-			httpClient,
-			baseURL+CatalogServiceGetPricesProcedure,
-			connect.WithSchema(catalogServiceMethods.ByName("GetPrices")),
-			connect.WithClientOptions(opts...),
-		),
-	}
-}
-
-// catalogServiceClient implements CatalogServiceClient.
-type catalogServiceClient struct {
-	getProduct   *connect.Client[v1.GetProductRequest, v1.GetProductResponse]
-	listProducts *connect.Client[v1.ListProductsRequest, v1.ListProductsResponse]
-	getPrices    *connect.Client[v1.GetPricesRequest, v1.GetPricesResponse]
-}
-
-// GetProduct calls bismar.catalog.v1.CatalogService.GetProduct.
-func (c *catalogServiceClient) GetProduct(ctx context.Context, req *connect.Request[v1.GetProductRequest]) (*connect.Response[v1.GetProductResponse], error) {
-	return c.getProduct.CallUnary(ctx, req)
-}
-
-// ListProducts calls bismar.catalog.v1.CatalogService.ListProducts.
-func (c *catalogServiceClient) ListProducts(ctx context.Context, req *connect.Request[v1.ListProductsRequest]) (*connect.Response[v1.ListProductsResponse], error) {
-	return c.listProducts.CallUnary(ctx, req)
-}
-
-// GetPrices calls bismar.catalog.v1.CatalogService.GetPrices.
-func (c *catalogServiceClient) GetPrices(ctx context.Context, req *connect.Request[v1.GetPricesRequest]) (*connect.Response[v1.GetPricesResponse], error) {
-	return c.getPrices.CallUnary(ctx, req)
+// NewCatalogServiceClient constructs a client for the bismar.catalog.v1.CatalogService service.
+// Multiple service clients may share a single connect.Client.
+func NewCatalogServiceClient(client *connect.Client) CatalogServiceClient {
+	return &catalogServiceClient{client: client}
 }
 
 // CatalogServiceHandler is an implementation of the bismar.catalog.v1.CatalogService service.
 type CatalogServiceHandler interface {
-	GetProduct(context.Context, *connect.Request[v1.GetProductRequest]) (*connect.Response[v1.GetProductResponse], error)
-	ListProducts(context.Context, *connect.Request[v1.ListProductsRequest]) (*connect.Response[v1.ListProductsResponse], error)
-	GetPrices(context.Context, *connect.Request[v1.GetPricesRequest]) (*connect.Response[v1.GetPricesResponse], error)
+	GetProduct(context.Context, *v1.GetProductRequest) (*v1.GetProductResponse, error)
+	// Пакетное чтение: orders-svc берёт категорию и себестоимость по всем
+	// позициям заказа одним вызовом, а не N запросами GetProduct.
+	GetProducts(context.Context, *v1.GetProductsRequest) (*v1.GetProductsResponse, error)
+	ListProducts(context.Context, *v1.ListProductsRequest) (*v1.ListProductsResponse, error)
+	GetPrices(context.Context, *v1.GetPricesRequest) (*v1.GetPricesResponse, error)
 }
 
-// NewCatalogServiceHandler builds an HTTP handler from the service implementation. It returns the
-// path on which to mount the handler and the handler itself.
-//
-// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
-// and JSON codecs. They also support gzip compression.
-func NewCatalogServiceHandler(svc CatalogServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	catalogServiceMethods := v1.File_bismar_catalog_v1_catalog_proto.Services().ByName("CatalogService").Methods()
-	catalogServiceGetProductHandler := connect.NewUnaryHandler(
-		CatalogServiceGetProductProcedure,
-		svc.GetProduct,
-		connect.WithSchema(catalogServiceMethods.ByName("GetProduct")),
-		connect.WithHandlerOptions(opts...),
+// RegisterCatalogServiceHandler registers svc as the bismar.catalog.v1.CatalogService
+// implementation on server.
+func RegisterCatalogServiceHandler(server *connect.Server, svc CatalogServiceHandler) {
+	adapter := catalogServiceHandler{svc: svc}
+	server.Register(
+		connect.Method{Spec: catalogServiceGetProductSpec(), Handler: adapter.getProduct},
+		connect.Method{Spec: catalogServiceGetProductsSpec(), Handler: adapter.getProducts},
+		connect.Method{Spec: catalogServiceListProductsSpec(), Handler: adapter.listProducts},
+		connect.Method{Spec: catalogServiceGetPricesSpec(), Handler: adapter.getPrices},
 	)
-	catalogServiceListProductsHandler := connect.NewUnaryHandler(
-		CatalogServiceListProductsProcedure,
-		svc.ListProducts,
-		connect.WithSchema(catalogServiceMethods.ByName("ListProducts")),
-		connect.WithHandlerOptions(opts...),
-	)
-	catalogServiceGetPricesHandler := connect.NewUnaryHandler(
-		CatalogServiceGetPricesProcedure,
-		svc.GetPrices,
-		connect.WithSchema(catalogServiceMethods.ByName("GetPrices")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/bismar.catalog.v1.CatalogService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case CatalogServiceGetProductProcedure:
-			catalogServiceGetProductHandler.ServeHTTP(w, r)
-		case CatalogServiceListProductsProcedure:
-			catalogServiceListProductsHandler.ServeHTTP(w, r)
-		case CatalogServiceGetPricesProcedure:
-			catalogServiceGetPricesHandler.ServeHTTP(w, r)
-		default:
-			http.NotFound(w, r)
-		}
-	})
 }
 
 // UnimplementedCatalogServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedCatalogServiceHandler struct{}
 
-func (UnimplementedCatalogServiceHandler) GetProduct(context.Context, *connect.Request[v1.GetProductRequest]) (*connect.Response[v1.GetProductResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.catalog.v1.CatalogService.GetProduct is not implemented"))
+func (UnimplementedCatalogServiceHandler) GetProduct(context.Context, *v1.GetProductRequest) (*v1.GetProductResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.catalog.v1.CatalogService.GetProduct is not implemented")
 }
 
-func (UnimplementedCatalogServiceHandler) ListProducts(context.Context, *connect.Request[v1.ListProductsRequest]) (*connect.Response[v1.ListProductsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.catalog.v1.CatalogService.ListProducts is not implemented"))
+func (UnimplementedCatalogServiceHandler) GetProducts(context.Context, *v1.GetProductsRequest) (*v1.GetProductsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.catalog.v1.CatalogService.GetProducts is not implemented")
 }
 
-func (UnimplementedCatalogServiceHandler) GetPrices(context.Context, *connect.Request[v1.GetPricesRequest]) (*connect.Response[v1.GetPricesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("bismar.catalog.v1.CatalogService.GetPrices is not implemented"))
+func (UnimplementedCatalogServiceHandler) ListProducts(context.Context, *v1.ListProductsRequest) (*v1.ListProductsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.catalog.v1.CatalogService.ListProducts is not implemented")
+}
+
+func (UnimplementedCatalogServiceHandler) GetPrices(context.Context, *v1.GetPricesRequest) (*v1.GetPricesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "bismar.catalog.v1.CatalogService.GetPrices is not implemented")
+}
+
+type catalogServiceClient struct {
+	client *connect.Client
+}
+
+func (c *catalogServiceClient) GetProduct(ctx context.Context, req *v1.GetProductRequest) (*v1.GetProductResponse, error) {
+	var res v1.GetProductResponse
+	if err := c.client.CallUnary(ctx, catalogServiceGetProductSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *catalogServiceClient) GetProducts(ctx context.Context, req *v1.GetProductsRequest) (*v1.GetProductsResponse, error) {
+	var res v1.GetProductsResponse
+	if err := c.client.CallUnary(ctx, catalogServiceGetProductsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *catalogServiceClient) ListProducts(ctx context.Context, req *v1.ListProductsRequest) (*v1.ListProductsResponse, error) {
+	var res v1.ListProductsResponse
+	if err := c.client.CallUnary(ctx, catalogServiceListProductsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *catalogServiceClient) GetPrices(ctx context.Context, req *v1.GetPricesRequest) (*v1.GetPricesResponse, error) {
+	var res v1.GetPricesResponse
+	if err := c.client.CallUnary(ctx, catalogServiceGetPricesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+type catalogServiceHandler struct{ svc CatalogServiceHandler }
+
+func (h catalogServiceHandler) getProduct(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetProductRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetProduct(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h catalogServiceHandler) getProducts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetProductsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetProducts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h catalogServiceHandler) listProducts(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListProductsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListProducts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h catalogServiceHandler) getPrices(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.GetPricesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.GetPrices(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }

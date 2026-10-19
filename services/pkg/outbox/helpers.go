@@ -18,3 +18,7 @@ func attributeEventType(eventType string) attribute.KeyValue {
 func attributeAggregateID(id string) attribute.KeyValue {
 	return attribute.String("bismar.aggregate.id", id)
 }
+
+func attributeSchemaID(id int32) attribute.KeyValue {
+	return attribute.Int("bismar.event.schema_id", int(id))
+}

@@ -1,0 +1,1259 @@
+#######################################################################
+# BISMAR AI OS — локальное окружение.
+#
+# Профили: core, stream, lake, ai, gpu, governance, mpp, ydb
+#          (+ tools — сервисы, которые запускаются только через
+#           `docker compose run`, а не поднимаются вместе с профилем).
+#
+# Все версии образов приходят из .env (источник истины — VERSIONS.md).
+# Тег latest запрещён: `make lint` падает, если найдёт его.
+# У каждого контейнера задан mem_limit — суммы по профилям в README.
+#######################################################################
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+# Общие переменные наблюдаемости для всех Go-сервисов.
+x-otel-env: &otel-env
+  BISMAR_ENV: ${BISMAR_ENV}
+  LOG_LEVEL: ${LOG_LEVEL}
+  LOG_FORMAT: ${LOG_FORMAT}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT}
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  SENTRY_DSN: ${SENTRY_DSN}
+
+x-go-service: &go-service
+  build:
+    context: ../..
+    dockerfile: deploy/compose/images/go-service/Dockerfile
+    args:
+      GO_VERSION: ${GO_VERSION}
+  restart: unless-stopped
+  logging: *default-logging
+  mem_limit: 224m
+  networks: [bismar]
+
+networks:
+  bismar:
+    name: bismar_default
+    driver: bridge
+
+volumes:
+  citus-coordinator-data:
+  citus-worker-1-data:
+  valkey-data:
+  seaweedfs-data:
+  kafka-data:
+  clickhouse-data:
+  clickhouse-logs:
+  cubestore-data:
+  victoriametrics-data:
+  grafana-data:
+  loki-data:
+  tempo-data:
+  flink-data:
+  trino-data:
+  spark-data:
+  qdrant-data:
+  opensearch-data:
+  ydb-data:
+  cloudberry-data:
+  dagster-home:
+
+services:
+
+  #####################################################################
+  # core · PostgreSQL + Citus
+  #####################################################################
+  citus-coordinator:
+    build:
+      context: .
+      dockerfile: images/citus/Dockerfile
+      args:
+        POSTGRES_VERSION: ${POSTGRES_VERSION}
+        CITUS_VERSION: ${CITUS_VERSION}
+    image: bismar/citus:${CITUS_VERSION}-pg${POSTGRES_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      CITUS_ROLE: coordinator
+      DEBEZIUM_USER: ${DEBEZIUM_USER}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+      # Служебные БД для компонентов, которые переиспользуют этот инстанс,
+      # чтобы не поднимать семь отдельных Postgres на ноутбуке.
+      SERVICE_DATABASES: >-
+        ${TEMPORAL_DB} ${TEMPORAL_VISIBILITY_DB} ${GLITCHTIP_DB}
+        ${LAKEKEEPER_DB} ${MLFLOW_DB} ${OPENMETADATA_DB} ${KEYCLOAK_DB}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${PG_HOST_PORT}:5432"
+    volumes:
+      - citus-coordinator-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    mem_limit: 2g
+    logging: *default-logging
+    networks: [bismar]
+
+  citus-worker-1:
+    image: bismar/citus:${CITUS_VERSION}-pg${POSTGRES_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      CITUS_ROLE: worker
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${PG_WORKER_HOST_PORT}:5432"
+    volumes:
+      - citus-worker-1-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    mem_limit: 1g
+    logging: *default-logging
+    networks: [bismar]
+
+  # Регистрирует воркер в координаторе. Одноразовый.
+  citus-setup:
+    image: bismar/citus:${CITUS_VERSION}-pg${POSTGRES_VERSION}
+    profiles: [core]
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+      citus-worker-1:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_DB: ${POSTGRES_DB}
+    entrypoint: ["/bin/bash", "/scripts/citus-setup.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 128m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Миграции goose. Одноразовый, запускается после citus-setup.
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/migrate/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+    image: bismar/migrate:1
+    profiles: [core]
+    depends_on:
+      citus-setup:
+        condition: service_completed_successfully
+    environment:
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${POSTGRES_DB}?sslmode=disable
+      GOOSE_MIGRATION_DIR: /migrations
+    command: ["up"]
+    restart: "no"
+    mem_limit: 128m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Valkey
+  #####################################################################
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    command: >-
+      valkey-server
+      --requirepass ${VALKEY_PASSWORD}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+      --save ""
+    ports:
+      - "${VALKEY_HOST_PORT}:6379"
+    volumes:
+      - valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-a", "${VALKEY_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · SeaweedFS (S3)
+  #####################################################################
+  seaweedfs:
+    image: chrislusf/seaweedfs:${SEAWEEDFS_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    # Ключи S3 подставляются в конфиг при старте из переменных окружения:
+    # в репозитории лежит только шаблон, секретов в git нет (правило 5 ТЗ).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        sed -e "s|__S3_ACCESS_KEY__|$${S3_ACCESS_KEY}|" \
+            -e "s|__S3_SECRET_KEY__|$${S3_SECRET_KEY}|" \
+            /etc/seaweedfs/s3_config.template.json > /tmp/s3_config.json
+        exec weed server -dir=/data -ip=seaweedfs \
+          -master.volumeSizeLimitMB=256 -volume.max=16 \
+          -filer -s3 -s3.config=/tmp/s3_config.json
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+    ports:
+      - "${S3_HOST_PORT}:8333"
+      - "${SEAWEEDFS_MASTER_PORT}:9333"
+      - "${SEAWEEDFS_FILER_PORT}:8888"
+    volumes:
+      - seaweedfs-data:/data
+      - ./conf/seaweedfs/s3_config.template.json:/etc/seaweedfs/s3_config.template.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9333/cluster/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    mem_limit: 448m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Создаёт бакеты. Одноразовый.
+  seaweedfs-init:
+    image: chrislusf/seaweedfs:${SEAWEEDFS_VERSION}
+    profiles: [core]
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      S3_BUCKETS: >-
+        ${S3_BUCKET_LAKE} ${S3_BUCKET_CHECKPOINTS}
+        ${S3_BUCKET_MLFLOW} ${S3_BUCKET_WAREHOUSE}
+    entrypoint: ["/bin/sh", "/scripts/s3-init.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 128m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Kafka (KRaft) + Schema Registry + Connect
+  #####################################################################
+  kafka:
+    image: apache/kafka:${KAFKA_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    environment:
+      # KRaft: брокер и контроллер в одном процессе. Локально один узел,
+      # прод-конфигурация на три — в deploy/k8s/platform/strimzi/.
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:${KAFKA_HOST_PORT}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: ${KAFKA_MIN_INSYNC_REPLICAS}
+      KAFKA_DEFAULT_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      KAFKA_MIN_INSYNC_REPLICAS: ${KAFKA_MIN_INSYNC_REPLICAS}
+      # Автосоздание выключено: топики создаёт scripts/kafka-topics.sh
+      # с нужным числом партиций и политикой очистки.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx768m"
+    ports:
+      - "${KAFKA_HOST_PORT}:29092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1280m
+    logging: *default-logging
+    networks: [bismar]
+
+  kafka-init:
+    image: apache/kafka:${KAFKA_VERSION}
+    profiles: [core]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      KAFKA_MIN_INSYNC_REPLICAS: ${KAFKA_MIN_INSYNC_REPLICAS}
+    entrypoint: ["/bin/bash", "/scripts/kafka-topics.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:${SCHEMA_REGISTRY_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC: _schemas
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      # BACKWARD: новый потребитель читает старые сообщения. Это и позволяет
+      # обновлять Flink-джобы и схемы ClickHouse независимо от сервисов.
+      SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: ${SCHEMA_REGISTRY_COMPATIBILITY}
+      SCHEMA_REGISTRY_HEAP_OPTS: "-Xms192m -Xmx320m"
+    ports:
+      - "${SCHEMA_REGISTRY_HOST_PORT}:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/subjects"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Выставляет уровень совместимости и регистрирует Protobuf-схемы событий.
+  schema-registry-init:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/migrate/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+    image: bismar/migrate:1
+    profiles: [core]
+    depends_on:
+      schema-registry:
+        condition: service_healthy
+    environment:
+      SCHEMA_REGISTRY_URL: ${SCHEMA_REGISTRY_URL}
+      SCHEMA_REGISTRY_COMPATIBILITY: ${SCHEMA_REGISTRY_COMPATIBILITY}
+    entrypoint: ["/bin/sh", "/scripts/register-schemas.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ../../proto:/proto:ro
+    restart: "no"
+    mem_limit: 128m
+    logging: *default-logging
+    networks: [bismar]
+
+  kafka-connect:
+    image: quay.io/debezium/connect:${DEBEZIUM_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      schema-registry:
+        condition: service_healthy
+      citus-coordinator:
+        condition: service_healthy
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: bismar-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      OFFSET_STORAGE_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      STATUS_STORAGE_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR}
+      # CDC — Avro со схемами в Schema Registry (docs/adr/0011).
+      KEY_CONVERTER: io.confluent.connect.avro.AvroConverter
+      VALUE_CONVERTER: io.confluent.connect.avro.AvroConverter
+      CONNECT_KEY_CONVERTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CONNECT_REST_ADVERTISED_HOST_NAME: kafka-connect
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    ports:
+      - "${KAFKA_CONNECT_HOST_PORT}:8083"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/connectors"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    mem_limit: 768m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Регистрирует коннекторы: outbox-роутер и CDC. Одноразовый.
+  connect-init:
+    image: quay.io/debezium/connect:${DEBEZIUM_VERSION}
+    profiles: [core]
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_CONNECT_URL: http://kafka-connect:8083
+      POSTGRES_HOST: citus-coordinator
+      POSTGRES_DB: ${POSTGRES_DB}
+      DEBEZIUM_USER: ${DEBEZIUM_USER}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    entrypoint: ["/bin/bash", "/scripts/register-connectors.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./conf/connect:/conf:ro
+    restart: "no"
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  kafka-ui:
+    image: kafbat/kafka-ui:${KAFKA_UI_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: bismar-local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8081
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
+      DYNAMIC_CONFIG_ENABLED: "false"
+      JAVA_OPTS: "-Xms128m -Xmx256m"
+    ports:
+      - "${KAFKA_UI_HOST_PORT}:8080"
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · ClickHouse
+  #####################################################################
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "${CLICKHOUSE_HTTP_HOST_PORT}:8123"
+      - "${CLICKHOUSE_NATIVE_HOST_PORT}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-logs:/var/log/clickhouse-server
+      - ./conf/clickhouse/config.d:/etc/clickhouse-server/config.d:ro
+      - ./conf/clickhouse/users.d:/etc/clickhouse-server/users.d:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    mem_limit: 1536m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Накатывает DDL: базы raw/marts, Kafka engine + materialized views,
+  # целевые таблицы для Flink, TTL. Одноразовый.
+  clickhouse-init:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION}
+    profiles: [core]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      schema-registry-init:
+        condition: service_completed_successfully
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_INGEST_MODE: ${CLICKHOUSE_INGEST_MODE}
+      KAFKA_BOOTSTRAP: kafka:9092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    entrypoint: ["/bin/bash", "/scripts/clickhouse-init.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ../../data/clickhouse/ddl:/ddl:ro
+      - ../../proto:/proto:ro
+    restart: "no"
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Keycloak
+  #####################################################################
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+    command:
+      - start-dev
+      - --import-realm
+      - --health-enabled=true
+      - --metrics-enabled=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://citus-coordinator:5432/${KEYCLOAK_DB}
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HOSTNAME: localhost
+      KC_HOSTNAME_PORT: ${KEYCLOAK_HOST_PORT}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      # Подставляются в realm-bismar.json через ${...}: Keycloak умеет
+      # раскрывать переменные окружения при импорте realm-а, поэтому
+      # секретов клиентов в JSON нет.
+      KC_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD}
+      KC_CLIENT_SECRET_API_GATEWAY: ${KC_CLIENT_SECRET_API_GATEWAY}
+      KC_CLIENT_SECRET_WEB: ${KC_CLIENT_SECRET_WEB}
+      KC_CLIENT_SECRET_CUBE: ${KC_CLIENT_SECRET_CUBE}
+      KC_CLIENT_SECRET_GRAFANA: ${KC_CLIENT_SECRET_GRAFANA}
+      KC_CLIENT_SECRET_DAGSTER: ${KC_CLIENT_SECRET_DAGSTER}
+      KC_CLIENT_SECRET_OPENMETADATA: ${KC_CLIENT_SECRET_OPENMETADATA}
+      KC_CLIENT_SECRET_ARGOCD: ${KC_CLIENT_SECRET_ARGOCD}
+      KC_CLIENT_SECRET_AI_DIRECTORS: ${KC_CLIENT_SECRET_AI_DIRECTORS}
+      JAVA_OPTS_APPEND: "-Xms256m -Xmx448m"
+    ports:
+      - "${KEYCLOAK_HOST_PORT}:8080"
+    volumes:
+      - ./conf/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # В образе Keycloak нет curl/wget, поэтому проверка через встроенный JVM-клиент.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '\"status\": \"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 640m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Temporal
+  #####################################################################
+  # Схему накатывает admin-tools: образ auto-setup остановился на ветке 1.23
+  # (см. VERSIONS.md, решение №7). Одноразовый, до подъёма сервера.
+  temporal-schema:
+    image: temporalio/admin-tools:${TEMPORAL_VERSION}
+    profiles: [core]
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+    environment:
+      SQL_PLUGIN: postgres12
+      SQL_HOST: citus-coordinator
+      SQL_PORT: "5432"
+      SQL_USER: ${POSTGRES_USER}
+      SQL_PASSWORD: ${POSTGRES_PASSWORD}
+      TEMPORAL_DB: ${TEMPORAL_DB}
+      TEMPORAL_VISIBILITY_DB: ${TEMPORAL_VISIBILITY_DB}
+    entrypoint: ["/bin/sh", "/scripts/temporal-schema.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  temporal:
+    image: temporalio/server:${TEMPORAL_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    # Образ temporalio/server без флагов читает встроенный шаблон конфигурации
+    # и собирает её ИЗ ПЕРЕМЕННЫХ ОКРУЖЕНИЯ (config.WithEmbedded).
+    # Отдельный config.yaml не нужен — имена переменных ниже заданы
+    # этим шаблоном.
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_SEEDS: citus-coordinator
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD}
+      DBNAME: ${TEMPORAL_DB}
+      VISIBILITY_DBNAME: ${TEMPORAL_VISIBILITY_DB}
+      NUM_HISTORY_SHARDS: "4"
+      DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/dynamicconfig/development.yaml
+      # Метрики в формате Prometheus — их забирает vmagent.
+      PROMETHEUS_ENDPOINT: 0.0.0.0:9090
+      LOG_LEVEL: warn
+    ports:
+      - "${TEMPORAL_HOST_PORT}:7233"
+    volumes:
+      - ./conf/temporal:/etc/temporal/dynamicconfig:ro
+    mem_limit: 448m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Создаёт namespace и служит барьером готовности: воркеры и orders-svc
+  # зависят от успешного завершения этого контейнера.
+  # В образе temporalio/server нет CLI, поэтому это отдельный шаг на admin-tools.
+  temporal-namespace:
+    image: temporalio/admin-tools:${TEMPORAL_VERSION}
+    profiles: [core]
+    depends_on:
+      temporal:
+        condition: service_started
+    environment:
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS}
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE}
+      TEMPORAL_RETENTION: 72h
+    entrypoint: ["/bin/sh", "/scripts/temporal-namespace.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  temporal-ui:
+    image: temporalio/ui:${TEMPORAL_UI_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      temporal-namespace:
+        condition: service_completed_successfully
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:${TEMPORAL_UI_HOST_PORT}
+      TEMPORAL_DEFAULT_NAMESPACE: ${TEMPORAL_NAMESPACE}
+    ports:
+      - "${TEMPORAL_UI_HOST_PORT}:8080"
+    mem_limit: 192m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Go-сервисы
+  #####################################################################
+  catalog-svc:
+    <<: *go-service
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: catalog-svc
+    image: bismar/catalog-svc:1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      valkey:
+        condition: service_healthy
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: catalog-svc
+      HTTP_ADDR: ":9011"
+      PG_COORDINATOR_HOST: citus-coordinator
+      PG_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+      CACHE_TTL: 60s
+    healthcheck:
+      test: ["CMD", "/app/healthcheck", "-url", "http://localhost:9011/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  stock-svc:
+    <<: *go-service
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: stock-svc
+    image: bismar/stock-svc:1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: stock-svc
+      HTTP_ADDR: ":9013"
+      PG_COORDINATOR_HOST: citus-coordinator
+      PG_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      # postgres | ydb — журнал движений за интерфейсом (профиль ydb).
+      STOCK_LEDGER_BACKEND: ${STOCK_LEDGER_BACKEND}
+      YDB_ENDPOINT: ${YDB_ENDPOINT}
+      YDB_DATABASE: ${YDB_DATABASE}
+    healthcheck:
+      test: ["CMD", "/app/healthcheck", "-url", "http://localhost:9013/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  orders-svc:
+    <<: *go-service
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: orders-svc
+    image: bismar/orders-svc:1
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      catalog-svc:
+        condition: service_healthy
+      temporal-namespace:
+        condition: service_completed_successfully
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: orders-svc
+      HTTP_ADDR: ":9012"
+      PG_COORDINATOR_HOST: citus-coordinator
+      PG_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      CATALOG_SVC_ADDR: http://catalog-svc:9011
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS}
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE}
+      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE}
+      ORDER_APPROVAL_THRESHOLD: ${ORDER_APPROVAL_THRESHOLD}
+    healthcheck:
+      test: ["CMD", "/app/healthcheck", "-url", "http://localhost:9012/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  workflows:
+    <<: *go-service
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: workflows
+    image: bismar/workflows:1
+    depends_on:
+      temporal-namespace:
+        condition: service_completed_successfully
+      stock-svc:
+        condition: service_healthy
+      orders-svc:
+        condition: service_healthy
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: workflows
+      HTTP_ADDR: ":9015"
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS}
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE}
+      TEMPORAL_TASK_QUEUE: ${TEMPORAL_TASK_QUEUE}
+      STOCK_SVC_ADDR: http://stock-svc:9013
+      ORDERS_SVC_ADDR: http://orders-svc:9012
+      AI_DIRECTORS_SVC_ADDR: http://ai-directors-svc:9014
+      ORDER_APPROVAL_THRESHOLD: ${ORDER_APPROVAL_THRESHOLD}
+    healthcheck:
+      test: ["CMD", "/app/healthcheck", "-url", "http://localhost:9015/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  api-gateway:
+    <<: *go-service
+    profiles: [core]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: api-gateway
+    image: bismar/api-gateway:1
+    depends_on:
+      keycloak:
+        condition: service_healthy
+      catalog-svc:
+        condition: service_healthy
+      orders-svc:
+        condition: service_healthy
+      stock-svc:
+        condition: service_healthy
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: api-gateway
+      HTTP_ADDR: ":8010"
+      KEYCLOAK_URL: ${KEYCLOAK_URL}
+      KEYCLOAK_URL_HOST: ${KEYCLOAK_URL_HOST}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      KEYCLOAK_AUDIENCE: api-gateway,account
+      CATALOG_SVC_ADDR: http://catalog-svc:9011
+      ORDERS_SVC_ADDR: http://orders-svc:9012
+      STOCK_SVC_ADDR: http://stock-svc:9013
+      AI_DIRECTORS_SVC_ADDR: http://ai-directors-svc:9014
+      CORS_ALLOWED_ORIGINS: http://localhost:${WEB_HOST_PORT}
+    ports:
+      - "${API_GATEWAY_HOST_PORT}:8010"
+    healthcheck:
+      test: ["CMD", "/app/healthcheck", "-url", "http://localhost:8010/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  #####################################################################
+  # core · Web
+  #####################################################################
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/web/Dockerfile
+      args:
+        NODE_VERSION: ${NODE_VERSION}
+    image: bismar/web:1
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      # Браузерные запросы идут на localhost, серверные — внутрь сети.
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL}
+      API_BASE_URL_INTERNAL: http://api-gateway:8010
+      CUBE_API_URL_INTERNAL: http://cube:4000
+      AUTH_URL: ${NEXTAUTH_URL}
+      AUTH_SECRET: ${NEXTAUTH_SECRET}
+      AUTH_TRUST_HOST: "true"
+      KEYCLOAK_ISSUER: ${KEYCLOAK_URL_HOST}/realms/${KEYCLOAK_REALM}
+      KEYCLOAK_ISSUER_INTERNAL: ${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}
+      KEYCLOAK_CLIENT_ID: web
+      KEYCLOAK_CLIENT_SECRET: ${KC_CLIENT_SECRET_WEB}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      SENTRY_DSN: ${SENTRY_DSN}
+    ports:
+      - "${WEB_HOST_PORT}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    mem_limit: 448m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Cube
+  #####################################################################
+  cubestore:
+    image: cubejs/cubestore:${CUBE_VERSION}
+    # Образ публикуется только под amd64 — на Apple Silicon идёт через Rosetta.
+    # См. README, раздел «Платформы».
+    platform: linux/amd64
+    profiles: [core]
+    restart: unless-stopped
+    environment:
+      CUBESTORE_SERVER_NAME: cubestore:9999
+      CUBESTORE_DATA_DIR: /cube/data
+    volumes:
+      - cubestore-data:/cube/data
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  cube:
+    image: cubejs/cube:${CUBE_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      clickhouse-init:
+        condition: service_completed_successfully
+      cubestore:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+    environment:
+      CUBEJS_DEV_MODE: ${CUBEJS_DEV_MODE}
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
+      CUBEJS_DB_TYPE: clickhouse
+      CUBEJS_DB_HOST: clickhouse
+      CUBEJS_DB_PORT: "8123"
+      CUBEJS_DB_NAME: ${CLICKHOUSE_DB_MARTS}
+      CUBEJS_DB_USER: ${CLICKHOUSE_USER}
+      CUBEJS_DB_PASS: ${CLICKHOUSE_PASSWORD}
+      CUBEJS_DB_CLICKHOUSE_READONLY: "false"
+      CUBEJS_CUBESTORE_HOST: cubestore
+      CUBEJS_CUBESTORE_PORT: "3030"
+      # Row-level security строится по JWT Keycloak: Cube сам проверяет
+      # подпись по JWKS realm-а, поэтому api-gateway в этот путь не входит.
+      CUBEJS_JWK_URL: ${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
+      CUBEJS_JWT_ISSUER: ${KEYCLOAK_URL_HOST}/realms/${KEYCLOAK_REALM}
+      CUBEJS_JWT_AUDIENCE: cube
+      CUBEJS_JWT_ALGS: RS256
+      CUBEJS_JWT_CLAIMS_NAMESPACE: ""
+      CUBEJS_LOG_LEVEL: warn
+      CUBEJS_TELEMETRY: "false"
+      CUBEJS_PRE_AGGREGATIONS_SCHEMA: pre_agg
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+    ports:
+      - "${CUBE_API_HOST_PORT}:4000"
+    volumes:
+      - ../../data/cube/model:/cube/conf/model:ro
+      - ../../data/cube/cube.js:/cube/conf/cube.js:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4000/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 640m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # core · Наблюдаемость
+  #####################################################################
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:${OTELCOL_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    command: ["--config=/etc/otel/config.yaml"]
+    environment:
+      VICTORIAMETRICS_URL: http://victoriametrics:8428
+      LOKI_URL: http://loki:3100
+      TEMPO_ENDPOINT: tempo:4317
+    ports:
+      - "${OTEL_COLLECTOR_GRPC_HOST_PORT}:4317"
+      - "${OTEL_COLLECTOR_HTTP_HOST_PORT}:4318"
+    volumes:
+      - ../../observability/otel/otel-collector-config.yaml:/etc/otel/config.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:13133/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  victoriametrics:
+    image: victoriametrics/victoria-metrics:${VICTORIAMETRICS_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    command:
+      - --storageDataPath=/storage
+      - --retentionPeriod=30d
+      - --httpListenAddr=:8428
+      - --memory.allowedPercent=70
+    ports:
+      - "${VICTORIAMETRICS_HOST_PORT}:8428"
+    volumes:
+      - victoriametrics-data:/storage
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8428/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    mem_limit: 448m
+    logging: *default-logging
+    networks: [bismar]
+
+  vmagent:
+    image: victoriametrics/vmagent:${VICTORIAMETRICS_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+    command:
+      - --promscrape.config=/etc/vmagent/vmagent.yml
+      - --remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - --memory.allowedPercent=60
+    volumes:
+      - ../../observability/vm/vmagent.yml:/etc/vmagent/vmagent.yml:ro
+    mem_limit: 192m
+    logging: *default-logging
+    networks: [bismar]
+
+  loki:
+    image: grafana/loki:${LOKI_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki-config.yaml"]
+    ports:
+      - "${LOKI_HOST_PORT}:3100"
+    volumes:
+      - ../../observability/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  tempo:
+    image: grafana/tempo:${TEMPO_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo-config.yaml"]
+    environment:
+      S3_ENDPOINT: seaweedfs:8333
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET: ${S3_BUCKET_LAKE}
+    ports:
+      - "${TEMPO_HOST_PORT}:3200"
+    volumes:
+      - ../../observability/tempo/tempo-config.yaml:/etc/tempo/tempo-config.yaml:ro
+      - tempo-data:/var/tempo
+    depends_on:
+      seaweedfs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3200/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  grafana:
+    image: grafana/grafana:${GRAFANA_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      victoriametrics:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+      tempo:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: http://localhost:${GRAFANA_HOST_PORT}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      # Вход через Keycloak; роли realm-а маппятся на роли Grafana.
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: Keycloak
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${KC_CLIENT_SECRET_GRAFANA}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email roles
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: ${KEYCLOAK_URL_HOST}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/auth
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: ${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+      GF_AUTH_GENERIC_OAUTH_API_URL: ${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/userinfo
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(resource_access.grafana.roles[*], 'admin') && 'Admin' || contains(realm_access.roles[*], 'analyst') && 'Editor' || 'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      # Источники данных и дашборды — из provisioning, не руками.
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+      CUBE_API_URL: http://cube:4000
+      CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
+    ports:
+      - "${GRAFANA_HOST_PORT}:3000"
+    volumes:
+      - ../../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+    mem_limit: 384m
+    logging: *default-logging
+    networks: [bismar]
+
+  glitchtip:
+    image: glitchtip/glitchtip:${GLITCHTIP_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${GLITCHTIP_DB}
+      REDIS_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN}
+      DEFAULT_FROM_EMAIL: ${GLITCHTIP_EMAIL}
+      EMAIL_BACKEND: django.core.mail.backends.console.EmailBackend
+      ENABLE_OPEN_USER_REGISTRATION: "false"
+      CELERY_WORKER_CONCURRENCY: "1"
+    ports:
+      - "${GLITCHTIP_HOST_PORT}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/_health/"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    mem_limit: 448m
+    logging: *default-logging
+    networks: [bismar]
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:${GLITCHTIP_VERSION}
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      glitchtip:
+        condition: service_started
+    command: ["./bin/run-celery-with-beat.sh"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${GLITCHTIP_DB}
+      REDIS_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN}
+      CELERY_WORKER_CONCURRENCY: "1"
+    mem_limit: 320m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # tools · запускаются через `docker compose run`, не поднимаются сами
+  #####################################################################
+  loadgen:
+    <<: *go-service
+    profiles: [tools]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: loadgen
+    image: bismar/loadgen:1
+    restart: "no"
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: loadgen
+      API_GATEWAY_URL: http://api-gateway:8010
+      KEYCLOAK_URL: ${KEYCLOAK_URL}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD}
+      LOADGEN_RPS: ${LOADGEN_RPS}
+      LOADGEN_DURATION: ${LOADGEN_DURATION}
+      LOADGEN_SCENARIO: ${LOADGEN_SCENARIO}
+    mem_limit: 256m
+
+  seed:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/python-ml/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/python-ml:1
+    profiles: [tools]
+    restart: "no"
+    environment:
+      PG_DSN: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${POSTGRES_DB}
+      SEED_PRODUCTS: "1000"
+      SEED_CUSTOMERS: "200"
+      SEED_MANAGERS: "10"
+      SEED_WAREHOUSES: "3"
+      SEED_HISTORY_YEARS: "2"
+      SEED_SEED: "20261019"
+    command: ["python", "-m", "scripts.seed"]
+    volumes:
+      - ../../scripts:/app/scripts:ro
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [bismar]
+
+  dbt:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/dbt/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/dbt:1
+    profiles: [tools]
+    restart: "no"
+    environment:
+      DBT_PROFILES_DIR: /dbt
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_HTTP_PORT: "8123"
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB_MARTS: ${CLICKHOUSE_DB_MARTS}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+      TRINO_CATALOG: iceberg
+      TRINO_SCHEMA: gold
+    volumes:
+      - ../../data/dbt:/dbt
+    working_dir: /dbt
+    entrypoint: ["dbt"]
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [bismar]

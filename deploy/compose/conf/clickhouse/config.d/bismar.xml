@@ -1,0 +1,38 @@
+<clickhouse>
+    <!-- Локальное окружение: один узел, лимит памяти 1.5 ГБ (mem_limit в compose). -->
+    <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>268435456</mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+
+    <!-- Фоновых пулов меньше дефолта: на ноутбуке мерджи не должны
+         вытеснять обработку запросов. -->
+    <background_pool_size>8</background_pool_size>
+    <background_schedule_pool_size>8</background_schedule_pool_size>
+    <background_message_broker_schedule_pool_size>4</background_message_broker_schedule_pool_size>
+
+    <logger>
+        <level>warning</level>
+        <console>1</console>
+    </logger>
+
+    <!-- Метрики в формате Prometheus — их забирает vmagent. -->
+    <prometheus>
+        <endpoint>/metrics</endpoint>
+        <port>9363</port>
+        <metrics>true</metrics>
+        <events>true</events>
+        <asynchronous_metrics>true</asynchronous_metrics>
+        <errors>true</errors>
+    </prometheus>
+
+    <!-- Kafka engine: имя группы и формат ошибок.
+         Схемы Protobuf монтируются в /var/lib/clickhouse/format_schemas. -->
+    <format_schema_path>/var/lib/clickhouse/format_schemas/</format_schema_path>
+
+    <kafka>
+        <auto_offset_reset>earliest</auto_offset_reset>
+        <!-- Не падать на одном битом сообщении: такие уходят в
+             system.kafka_consumers с ошибкой, поток продолжается. -->
+        <debug>cgrp</debug>
+    </kafka>
+</clickhouse>

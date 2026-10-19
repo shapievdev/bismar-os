@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "Шаблон. Реальные ключи подставляются при старте контейнера из переменных",
+    "окружения (в compose — из .env, в k8s — из Vault): в репозитории секретов нет.",
+    "Подстановку делает command сервиса seaweedfs в docker-compose.yml."
+  ],
+  "identities": [
+    {
+      "name": "bismar",
+      "credentials": [
+        {
+          "accessKey": "__S3_ACCESS_KEY__",
+          "secretKey": "__S3_SECRET_KEY__"
+        }
+      ],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    },
+    {
+      "name": "anonymous",
+      "actions": []
+    }
+  ]
+}
