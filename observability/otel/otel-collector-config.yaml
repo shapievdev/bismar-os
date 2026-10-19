@@ -1,0 +1,159 @@
+# OpenTelemetry Collector — единая точка приёма телеметрии.
+#
+# Сервисы не знают, где живут Tempo, Loki и VictoriaMetrics: они отправляют
+# OTLP сюда. Смена бэкенда — изменение этого файла, а не пересборка сервисов.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+        # Трейс начинается в браузере (Next.js), поэтому принимаем и OTLP/HTTP
+        # с CORS: без него браузерный SDK не сможет отправить спаны.
+        max_recv_msg_size_mib: 8
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - http://localhost:3000
+            - http://127.0.0.1:3000
+          allowed_headers:
+            - "*"
+
+  # Самоконтроль коллектора: его собственные метрики забирает vmagent.
+  prometheus/self:
+    config:
+      scrape_configs:
+        - job_name: otel-collector
+          scrape_interval: 30s
+          static_configs:
+            - targets: ["localhost:8888"]
+
+processors:
+  # memory_limiter стоит ПЕРВЫМ в каждом пайплайне: он должен отбрасывать
+  # данные до того, как batch их накопит, иначе под нагрузкой коллектор
+  # уходит в OOM раньше, чем успеет отказать.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 75
+    spike_limit_percentage: 20
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+  resource:
+    attributes:
+      - key: deployment.environment
+        from_attribute: deployment.environment.name
+        action: insert
+      - key: bismar.platform
+        value: ai-os
+        action: upsert
+
+  # Хвостовая выборка: все ошибки и всё медленное сохраняем целиком,
+  # из успешных быстрых запросов берём 10 %. На профиле core это разница
+  # между парой гигабайт трейсов в сутки и парой сотен мегабайт.
+  tail_sampling:
+    decision_wait: 5s
+    num_traces: 20000
+    expected_new_traces_per_sec: 200
+    policies:
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: keep-slow
+        type: latency
+        latency:
+          threshold_ms: 500
+      # Запросы AI-директоров сохраняем всегда: там считаются токены
+      # и стоимость, выборка исказила бы учёт.
+      - name: keep-ai-directors
+        type: string_attribute
+        string_attribute:
+          key: service.name
+          values: [ai-directors-svc]
+      - name: sample-the-rest
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+
+  # Логи приходят через OTLP от Go-сервисов; метки для Loki берутся
+  # из ресурсных атрибутов, чтобы совпадать с service.name в Tempo.
+  attributes/loki:
+    actions:
+      - key: loki.resource.labels
+        value: service.name, deployment.environment
+        action: insert
+
+exporters:
+  otlp/tempo:
+    endpoint: ${env:TEMPO_ENDPOINT}
+    tls:
+      insecure: true
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+
+  # VictoriaMetrics принимает Prometheus remote write — это штатный путь,
+  # не обходной: VM совместима с Prometheus по API (см. ADR-0004).
+  prometheusremotewrite/vm:
+    endpoint: ${env:VICTORIAMETRICS_URL}/api/v1/write
+    tls:
+      insecure: true
+    resource_to_telemetry_conversion:
+      enabled: true
+    # Без этого каждая перезагрузка сервиса создаёт новую серию.
+    target_info:
+      enabled: false
+
+  otlphttp/loki:
+    endpoint: ${env:LOKI_URL}/otlp
+    tls:
+      insecure: true
+    retry_on_failure:
+      enabled: true
+
+  debug:
+    verbosity: basic
+    sampling_initial: 2
+    sampling_thereafter: 500
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+service:
+  extensions: [health_check, zpages]
+  telemetry:
+    logs:
+      level: warn
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, tail_sampling, batch]
+      exporters: [otlp/tempo]
+
+    metrics:
+      receivers: [otlp, prometheus/self]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheusremotewrite/vm]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, attributes/loki, batch]
+      exporters: [otlphttp/loki]

@@ -31,6 +31,8 @@ fi
 # ---------- 2. секреты ----------
 # В k8s-манифестах и terraform не должно быть литеральных паролей:
 # всё приходит из Vault через VaultStaticSecret.
+# В k8s-манифестах и terraform не должно быть литеральных паролей:
+# всё приходит из Vault через VaultStaticSecret.
 secret_hits=$(grep -rniE '(password|secret|token|api[_-]?key)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_.-]{8,}' \
   deploy/k8s infra/terraform 2>/dev/null \
   | grep -vE '(secretKeyRef|valueFrom|vaultAuthRef|secretName|_PASSWORD_FILE|existingSecret|description|variable |# )' \
@@ -38,6 +40,20 @@ secret_hits=$(grep -rniE '(password|secret|token|api[_-]?key)[[:space:]]*[:=][[:
 if [[ -n "$secret_hits" ]]; then
   say "✗ похоже на секрет в манифесте (должен приходить из Vault):"
   say "$secret_hits"
+  fail=1
+fi
+
+# В конфигах compose секреты допускаются только как плейсхолдеры __NAME__
+# или подстановки ${VAR}: реальные значения живут в .env.
+conf_hits=$(grep -rniE '(password|secret|token|api[_-]?key)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_.-]{8,}' \
+  deploy/compose/conf observability data/cube 2>/dev/null \
+  | grep -vE '__[A-Z_]+__' \
+  | grep -vE '\$\{[A-Za-z_]+\}' \
+  | grep -vE '(env\.|process\.env|secretKeyRef|_FILE|#|//|--)' \
+  | grep -vE '\.md:' || true)
+if [[ -n "$conf_hits" ]]; then
+  say "✗ похоже на секрет в конфиге compose (значение должно приходить из .env):"
+  say "$conf_hits"
   fail=1
 fi
 

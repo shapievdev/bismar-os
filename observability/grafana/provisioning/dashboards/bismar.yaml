@@ -1,0 +1,15 @@
+apiVersion: 1
+
+providers:
+  - name: bismar
+    orgId: 1
+    folder: BISMAR
+    type: file
+    disableDeletion: false
+    # Дашборды — код в git. Правки через UI перезатираются при перезапуске,
+    # и это задумано: иначе состояние дашборда расходится с репозиторием.
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

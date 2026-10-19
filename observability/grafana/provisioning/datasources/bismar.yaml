@@ -1,0 +1,91 @@
+# Источники данных Grafana. Provisioning, а не ручная настройка: дашборды
+# ссылаются на uid, и ручное создание источника с другим uid ломает их молча.
+apiVersion: 1
+
+deleteDatasources:
+  - name: Prometheus
+    orgId: 1
+
+datasources:
+  - name: VictoriaMetrics
+    uid: bismar-vm
+    type: prometheus
+    access: proxy
+    url: http://victoriametrics:8428
+    isDefault: true
+    jsonData:
+      httpMethod: POST
+      timeInterval: 30s
+      # VictoriaMetrics совместима с Prometheus по API; тип prometheus
+      # здесь — штатный способ подключения, а не обходной.
+      prometheusType: Prometheus
+      prometheusVersion: 2.55.0
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: bismar-tempo
+
+  - name: Loki
+    uid: bismar-loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      maxLines: 2000
+      # Переход «из лога в трейс»: в теле лога лежит trace_id, который
+      # сервисы добавляют автоматически (services/pkg/logging).
+      derivedFields:
+        - name: trace_id
+          matcherType: label
+          matcherRegex: trace_id
+          url: "${__value.raw}"
+          datasourceUid: bismar-tempo
+        - name: trace_id_json
+          matcherRegex: '"trace_id":"(\w+)"'
+          url: "$${__value.raw}"
+          datasourceUid: bismar-tempo
+
+  - name: Tempo
+    uid: bismar-tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    jsonData:
+      # Обратный переход: из спана в логи того же сервиса и того же трейса.
+      tracesToLogsV2:
+        datasourceUid: bismar-loki
+        spanStartTimeShift: -5m
+        spanEndTimeShift: 5m
+        filterByTraceID: true
+        filterBySpanID: false
+        tags:
+          - key: service.name
+            value: service_name
+      tracesToMetrics:
+        datasourceUid: bismar-vm
+        spanStartTimeShift: -5m
+        spanEndTimeShift: 5m
+        tags:
+          - key: service.name
+            value: service
+      serviceMap:
+        datasourceUid: bismar-vm
+      nodeGraph:
+        enabled: true
+      search:
+        hide: false
+      lokiSearch:
+        datasourceUid: bismar-loki
+
+  - name: ClickHouse
+    uid: bismar-clickhouse
+    type: grafana-clickhouse-datasource
+    access: proxy
+    jsonData:
+      host: clickhouse
+      port: 9000
+      protocol: native
+      secure: false
+      username: ${CLICKHOUSE_USER}
+      defaultDatabase: marts
+    secureJsonData:
+      password: ${CLICKHOUSE_PASSWORD}

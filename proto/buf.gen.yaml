@@ -15,8 +15,10 @@ plugins:
   - local: protoc-gen-connect-go
     out: ../services/gen
     opt: paths=source_relative
-  # TypeScript для web (@bufbuild/protoc-gen-es, версия в web/package.json)
-  - local: ["npx", "--no-install", "protoc-gen-es"]
+  # TypeScript для web. Бинарник ставится npm-пакетом @bufbuild/protoc-gen-es
+  # (версия закреплена в web/package.json), поэтому путь к нему — локальный,
+  # а не remote-плагин: сборка не должна зависеть от доступности buf.build.
+  - local: ../web/node_modules/.bin/protoc-gen-es
     out: ../web/lib/gen
     opt:
       - target=ts

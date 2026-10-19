@@ -1,0 +1,153 @@
+{
+  "uid": "bismar-stream",
+  "title": "Поток — Kafka, Flink, свежесть данных",
+  "description": "Лаг потребителей, чекпоинты Flink и задержка доставки до ClickHouse. Отвечает на вопрос «почему цифра на табло отстаёт».",
+  "tags": [
+    "bismar",
+    "stream"
+  ],
+  "schemaVersion": 41,
+  "refresh": "30s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Чекпоинты Flink: длительность",
+      "description": "Рост длительности чекпоинта — первый признак, что джоба не успевает за потоком.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bismar-vm"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bismar-vm"
+          },
+          "refId": "A",
+          "expr": "flink_jobmanager_job_lastCheckpointDuration",
+          "legendFormat": "{{job_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Неудавшиеся чекпоинты",
+      "description": "Ненулевое значение означает, что exactly-once под угрозой: при перезапуске джоба откатится дальше, чем ожидается.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "bismar-vm"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "bismar-vm"
+          },
+          "refId": "A",
+          "expr": "flink_jobmanager_job_numberOfFailedCheckpoints",
+          "legendFormat": "{{job_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Задержка доставки в ClickHouse",
+      "description": "Разница между временем события и временем вставки. Этап 1 обещает 5 секунд, этап 2 — 10 секунд для аномалий.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfMinute(ingested_at) AS time, quantile(0.95)(dateDiff('second', created_at, ingested_at)) AS p95_lag_sec FROM raw.orders WHERE ingested_at >= $__fromTime AND ingested_at <= $__toTime GROUP BY time ORDER BY time",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Ошибки разбора CDC",
+      "description": "Непустая линия означает, что сообщения не доехали до витрины. Именно сюда надо смотреть при расхождении выручки.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfMinute(occurred_at) AS time, topic, count() AS errors FROM raw.cdc_errors WHERE occurred_at >= $__fromTime AND occurred_at <= $__toTime GROUP BY time, topic ORDER BY time",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}

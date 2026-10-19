@@ -1,0 +1,77 @@
+# Loki для локального окружения: один процесс, файловое хранилище.
+# В проде — объектное хранилище и отдельные компоненты; здесь важна
+# только связка «из трейса в Tempo перейти в логи того же запроса».
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+  # Трейсы и логи приходят батчами от коллектора; дефолтный лимит
+  # в 4 МБ на gRPC-сообщение для них мал.
+  grpc_server_max_recv_msg_size: 8388608
+  grpc_server_max_send_msg_size: 8388608
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2026-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  # Сервисы пишут JSON-логи с trace_id; метки — только service_name
+  # и environment. Высокая кардинальность метки убила бы индекс, поэтому
+  # trace_id остаётся в теле, а не в метке.
+  max_label_name_length: 128
+  max_label_value_length: 2048
+  max_label_names_per_series: 15
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  ingestion_rate_mb: 8
+  ingestion_burst_size_mb: 16
+  max_query_series: 10000
+  max_entries_limit_per_query: 10000
+  volume_enabled: true
+  # Разрешаем структурированные метаданные OTLP: именно так trace_id
+  # доезжает до Loki отдельным полем и работает переход из Tempo.
+  allow_structured_metadata: true
+  retention_period: 168h
+
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+
+ruler:
+  storage:
+    type: local
+    local:
+      directory: /loki/rules
+  rule_path: /loki/rules-temp
+  ring:
+    kvstore:
+      store: inmemory
+  enable_api: true
+
+analytics:
+  reporting_enabled: false
+
+querier:
+  max_concurrent: 4

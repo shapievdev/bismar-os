@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 const nextConfig: NextConfig = {
   // Standalone-сборка нужна для минимального рантайм-образа (см.
@@ -19,8 +19,7 @@ const nextConfig: NextConfig = {
 
 export default withSentryConfig(nextConfig, {
   silent: true,
-  // GlitchTip не поддерживает загрузку source maps — отключаем явно,
-  // чтобы сборка не падала на попытке их отправить.
+  // GlitchTip не принимает source maps — отключаем загрузку явно,
+  // иначе сборка тратит время на попытку их отправить и шумит в лог.
   sourcemaps: { disable: true },
-  disableLogger: true,
 });

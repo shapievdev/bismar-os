@@ -42,6 +42,7 @@ networks:
     driver: bridge
 
 volumes:
+  keycloak-import:
   citus-coordinator-data:
   citus-worker-1-data:
   valkey-data:
@@ -521,6 +522,25 @@ services:
   #####################################################################
   # core · Keycloak
   #####################################################################
+  # Подставляет секреты в шаблон realm-а и кладёт результат в том,
+  # который читает Keycloak. В git лежит только шаблон с плейсхолдерами.
+  keycloak-realm-init:
+    image: alpine:3.22
+    profiles: [core]
+    environment:
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - apk add --no-cache jq >/dev/null && exec sh /scripts/keycloak-realm-init.sh
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./conf/keycloak:/template:ro
+      - keycloak-import:/import
+    restart: "no"
+    mem_limit: 128m
+    logging: *default-logging
+    networks: [bismar]
+
   keycloak:
     image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}
     profiles: [core]
@@ -528,6 +548,8 @@ services:
     depends_on:
       citus-coordinator:
         condition: service_healthy
+      keycloak-realm-init:
+        condition: service_completed_successfully
     command:
       - start-dev
       - --import-realm
@@ -545,23 +567,11 @@ services:
       KC_HOSTNAME_STRICT: "false"
       KC_HTTP_ENABLED: "true"
       KC_PROXY_HEADERS: xforwarded
-      # Подставляются в realm-bismar.json через ${...}: Keycloak умеет
-      # раскрывать переменные окружения при импорте realm-а, поэтому
-      # секретов клиентов в JSON нет.
-      KC_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD}
-      KC_CLIENT_SECRET_API_GATEWAY: ${KC_CLIENT_SECRET_API_GATEWAY}
-      KC_CLIENT_SECRET_WEB: ${KC_CLIENT_SECRET_WEB}
-      KC_CLIENT_SECRET_CUBE: ${KC_CLIENT_SECRET_CUBE}
-      KC_CLIENT_SECRET_GRAFANA: ${KC_CLIENT_SECRET_GRAFANA}
-      KC_CLIENT_SECRET_DAGSTER: ${KC_CLIENT_SECRET_DAGSTER}
-      KC_CLIENT_SECRET_OPENMETADATA: ${KC_CLIENT_SECRET_OPENMETADATA}
-      KC_CLIENT_SECRET_ARGOCD: ${KC_CLIENT_SECRET_ARGOCD}
-      KC_CLIENT_SECRET_AI_DIRECTORS: ${KC_CLIENT_SECRET_AI_DIRECTORS}
       JAVA_OPTS_APPEND: "-Xms256m -Xmx448m"
     ports:
       - "${KEYCLOAK_HOST_PORT}:8080"
     volumes:
-      - ./conf/keycloak:/opt/keycloak/data/import:ro
+      - keycloak-import:/opt/keycloak/data/import:ro
     healthcheck:
       # В образе Keycloak нет curl/wget, поэтому проверка через встроенный JVM-клиент.
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '\"status\": \"UP\"'"]
@@ -1113,6 +1123,10 @@ services:
       GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
       # Источники данных и дашборды — из provisioning, не руками.
       GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+      # Плагин источника ClickHouse нужен дашбордам «Бизнес» и «Поток»:
+      # они читают витрины marts.* напрямую. Версия закреплена — тег latest
+      # запрещён и здесь.
+      GF_PLUGINS_PREINSTALL: grafana-clickhouse-datasource@4.23.0
       CUBE_API_URL: http://cube:4000
       CUBEJS_API_SECRET: ${CUBEJS_API_SECRET}
     ports:

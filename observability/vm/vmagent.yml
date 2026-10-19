@@ -1,0 +1,91 @@
+# Scrape-конфиг vmagent. Формат совместим с Prometheus — это и есть причина,
+# по которой переход на VictoriaMetrics почти ничего не стоил (ADR-0004).
+#
+# Go-сервисы здесь НЕ перечислены: они отправляют метрики через OTLP
+# в коллектор, а тот пишет их в VictoriaMetrics remote write. Скрейпятся
+# только компоненты, у которых есть собственный /metrics и нет OTLP.
+
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  external_labels:
+    env: local
+    platform: bismar-ai-os
+
+scrape_configs:
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+        labels:
+          component: observability
+
+  - job_name: clickhouse
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["clickhouse:9363"]
+        labels:
+          component: analytics
+
+  - job_name: keycloak
+    metrics_path: /metrics
+    static_configs:
+      # Management-порт Keycloak: /metrics и /health живут на 9000,
+      # а не на 8080.
+      - targets: ["keycloak:9000"]
+        labels:
+          component: access
+
+  - job_name: temporal
+    static_configs:
+      - targets: ["temporal:9090"]
+        labels:
+          component: orchestration
+
+  - job_name: victoriametrics
+    static_configs:
+      - targets: ["victoriametrics:8428"]
+        labels:
+          component: observability
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+        labels:
+          component: observability
+
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+        labels:
+          component: observability
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+        labels:
+          component: observability
+
+  # Профиль stream. Пока Flink не поднят, цель просто недоступна —
+  # это нормально и видно в vmui как down, а не ломает конфиг.
+  - job_name: flink
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["flink-jobmanager:9249", "flink-taskmanager:9249"]
+        labels:
+          component: stream
+
+  # Профиль ai: LiteLLM отдаёт учёт токенов по сервисам.
+  - job_name: litellm
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["litellm:4000"]
+        labels:
+          component: ai
+
+  # Профиль lake.
+  - job_name: trino
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["trino:8080"]
+        labels:
+          component: lake

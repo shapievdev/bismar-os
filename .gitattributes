@@ -3,3 +3,4 @@
 *.png binary
 *.gz binary
 services/gen/** linguist-generated=true
+web/lib/gen/** linguist-generated=true

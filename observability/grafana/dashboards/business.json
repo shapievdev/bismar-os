@@ -1,0 +1,333 @@
+{
+  "uid": "bismar-business",
+  "title": "Бизнес — продажи и остатки",
+  "description": "Выручка, маржа, выполнение плана и остатки. Источник — витрины marts.*, те же, что отдаёт Cube. Дашборд не считает агрегаты сам: иначе цифра здесь и в вебе могли бы разойтись.",
+  "tags": [
+    "bismar",
+    "business"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "refresh": "1m",
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Выручка за период",
+      "description": "Сумма по marts.fct_sales_daily за выбранный интервал.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sum(revenue_minor) / 100.0 AS value FROM marts.fct_sales_daily WHERE order_date >= toDate($__fromTime) AND order_date <= toDate($__toTime)",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "stat",
+      "title": "Маржа за период",
+      "description": "Выручка минус себестоимость.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sum(margin_minor) / 100.0 AS value FROM marts.fct_sales_daily WHERE order_date >= toDate($__fromTime) AND order_date <= toDate($__toTime)",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "stat",
+      "title": "Средний чек",
+      "description": "Выручка, делённая на число заказов — не среднее по средним.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sum(revenue_minor) / nullIf(sum(orders_count), 0) / 100.0 AS value FROM marts.fct_sales_daily WHERE order_date >= toDate($__fromTime) AND order_date <= toDate($__toTime)",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "stat",
+      "title": "Стоимость остатков",
+      "description": "Текущие остатки по себестоимости — замороженные деньги.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sum(stock_value_minor) / 100.0 AS value FROM marts.fct_stock_current",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Выручка по дням и регионам",
+      "description": "Разбивка по регионам: видно, какой регион тянет итог.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT order_date AS time, region, sum(revenue_minor) / 100.0 AS revenue FROM marts.fct_sales_daily WHERE order_date >= toDate($__fromTime) AND order_date <= toDate($__toTime) GROUP BY time, region ORDER BY time",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Маржинальность по категориям",
+      "description": "Маржа к выручке в процентах. Падение по категории — повод смотреть закупочные цены.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT order_date AS time, category, sum(margin_minor) / nullIf(sum(revenue_minor), 0) * 100 AS margin_pct FROM marts.fct_sales_daily WHERE order_date >= toDate($__fromTime) AND order_date <= toDate($__toTime) GROUP BY time, category ORDER BY time",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "barchart",
+      "title": "Выполнение плана по регионам, последний месяц",
+      "description": "Факт к плану. Берётся только региональный уровень плана: складывать его с планом менеджеров — двойной счёт.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT region, sum(plan_minor) / 100.0 AS plan, sum(revenue_minor) / 100.0 AS fact FROM marts.fct_plan_execution WHERE is_region_level AND period_month = toStartOfMonth(today()) GROUP BY region ORDER BY region",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "table",
+      "title": "Риск исчерпания остатков",
+      "description": "Позиции, которые закончатся раньше всего при текущей скорости продаж. Та же метрика, по которой Flink-джоба stock-anomalies выдаёт алерт.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 13
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT warehouse_id, sku, product_name, category, available, round(sales_velocity_per_day, 2) AS velocity_per_day, round(days_to_runout, 1) AS days_to_runout FROM marts.fct_stock_current WHERE days_to_runout < 30 ORDER BY days_to_runout LIMIT 50",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "type": "timeseries",
+      "title": "Аномалии остатков (Flink)",
+      "description": "Поток алертов из топика alerts.stock. На профиле core панель пустая — джоба stock-anomalies поднимается в профиле stream.",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "bismar-clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "bismar-clickhouse"
+          },
+          "refId": "A",
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfFiveMinute(occurred_at) AS time, kind, count() AS alerts FROM raw.stock_alerts WHERE occurred_at >= $__fromTime AND occurred_at <= $__toTime GROUP BY time, kind ORDER BY time",
+          "editorType": "sql"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}
