@@ -1,0 +1,26 @@
+# stock-svc — остатки, резервирование, журнал движений.
+nameOverride: stock-svc
+
+image:
+  repository: bismar/stock-svc
+  tag: "__IMAGE_TAG__"
+
+port: 9013
+
+vaultStaticSecret:
+  enabled: true
+  mount: bismar
+  refreshAfter: 60s
+  paths:
+    - postgres
+    - keycloak
+
+authorizationPolicy:
+  enabled: true
+  # Резервирует остаток только Temporal-воркер (workflows), читает
+  # api-gateway. orders-svc в списке НЕТ осознанно: он не меняет
+  # остаток напрямую, а запускает workflow — и политика это
+  # подтверждает, а не только документация.
+  allowedPrincipals:
+    - cluster.local/ns/bismar/sa/api-gateway
+    - cluster.local/ns/bismar/sa/workflows

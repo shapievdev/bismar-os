@@ -1,0 +1,55 @@
+{{- if .Values.ingressRoute.enabled }}
+# Маршрут снаружи в меш.
+#
+# Включается ТОЛЬКО у api-gateway: он и есть единственная граница
+# доверия (см. services/pkg/auth). Если бы наружу смотрели и
+# orders-svc со stock-svc, проверку токена пришлось бы дублировать
+# в каждом, и первый же пропущенный интерцептор открыл бы доступ
+# без авторизации.
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: {{ include "go-service.name" . }}
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        {{- toYaml .Values.ingressRoute.hosts | nindent 8 }}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "go-service.name" . }}-ingress
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+spec:
+  hosts:
+    {{- toYaml .Values.ingressRoute.hosts | nindent 4 }}
+  gateways:
+    - {{ include "go-service.name" . }}
+  http:
+    - match:
+        - uri:
+            prefix: {{ .Values.ingressRoute.prefix }}
+      route:
+        - destination:
+            host: {{ include "go-service.name" . }}
+            port:
+              number: {{ .Values.port }}
+      # Таймаут больше внутреннего: внешний запрос может пройти через
+      # несколько сервисов, и таймаут на границе должен быть не меньше
+      # суммы внутренних, иначе клиент получает 504 при том, что
+      # запрос ещё выполняется.
+      timeout: 30s
+      retries:
+        attempts: {{ .Values.trafficPolicy.retries.attempts }}
+        perTryTimeout: 5s
+        retryOn: {{ .Values.trafficPolicy.retries.retryOn | quote }}
+{{- end }}

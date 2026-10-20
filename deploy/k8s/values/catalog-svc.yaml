@@ -1,0 +1,26 @@
+# catalog-svc — товары, цены, кэш в Valkey.
+nameOverride: catalog-svc
+
+image:
+  repository: bismar/catalog-svc
+  tag: "__IMAGE_TAG__"
+
+port: 9011
+
+vaultStaticSecret:
+  enabled: true
+  mount: bismar
+  refreshAfter: 60s
+  paths:
+    - postgres
+    - valkey
+    - keycloak
+
+authorizationPolicy:
+  enabled: true
+  # К каталогу обращаются api-gateway и orders-svc (за ценами
+  # при расчёте суммы заказа). Больше никто — и это проверяемо,
+  # потому что principal выдаёт Istio по ServiceAccount.
+  allowedPrincipals:
+    - cluster.local/ns/bismar/sa/api-gateway
+    - cluster.local/ns/bismar/sa/orders-svc

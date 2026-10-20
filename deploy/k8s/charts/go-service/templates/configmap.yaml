@@ -1,0 +1,18 @@
+# Несекретная конфигурация. Секреты — только из Vault.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "go-service.name" . }}-env
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+data:
+  SERVICE_NAME: {{ include "go-service.name" . | quote }}
+  HTTP_ADDR: {{ printf ":%d" (int .Values.port) | quote }}
+  {{- range $key, $value := .Values.env }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+  {{- if .Values.composeEndpoints.enabled }}
+  {{- range $key, $value := .Values.composeEndpoints.values }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+  {{- end }}

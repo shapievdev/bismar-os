@@ -1,0 +1,135 @@
+# Значения по умолчанию для Go-сервиса.
+#
+# Секретов здесь нет и быть не может: они приезжают из Vault через
+# Vault Secrets Operator (см. vaultStaticSecret ниже). `make lint`
+# падает, если найдёт в deploy/k8s что-то похожее на пароль.
+
+# Имя сервиса. Используется в метках, имени Service и в SERVICE_NAME.
+nameOverride: ""
+
+image:
+  repository: bismar/api-gateway
+  # Тег обязателен и не имеет значения по умолчанию: latest запрещён
+  # правилом 2 ТЗ, а пустой тег даст ошибку на этапе рендеринга,
+  # а не молчаливое «что-то подтянулось».
+  tag: ""
+  # IfNotPresent, потому что образы грузятся в kind через
+  # `kind load docker-image` из локальной сборки — Never сломал бы
+  # возможность взять образ из реестра в облаке, а Always в kind
+  # означал бы попытку тянуть несуществующий remote.
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+# Порт, который слушает сервис. У каждого Go-сервиса он свой
+# (см. .env), и HTTP_ADDR собирается из него же.
+port: 8010
+
+# Протокол порта в Service. http2 обязателен для gRPC: без него
+# Istio проксирует соединение как HTTP/1.1, и gRPC-стримы ломаются
+# без внятной ошибки.
+portName: http2
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    # CPU-лимит не задан сознательно: троттлинг Go-рантайма под
+    # лимитом даёт всплески задержки, которые выглядят как проблема
+    # сети. Ограничение по памяти есть — утечка не должна уносить узел.
+    memory: 224Mi
+
+# Переменные окружения из ConfigMap (не секреты).
+env:
+  BISMAR_ENV: local
+  LOG_LEVEL: info
+  LOG_FORMAT: json
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+
+# Адреса компонентов из compose: в локальном k8s-режиме stateful-часть
+# не дублируется, поды обращаются к контейнерам compose по именам
+# в общей docker-сети.
+composeEndpoints:
+  enabled: true
+  values:
+    OTEL_EXPORTER_OTLP_ENDPOINT: otel-collector:4317
+    PG_COORDINATOR_HOST: citus-coordinator
+    PG_PORT: "5432"
+    KAFKA_BROKERS: kafka:9092
+    SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    VALKEY_HOST: valkey
+    VALKEY_PORT: "6379"
+    TEMPORAL_ADDRESS: temporal:7233
+    KEYCLOAK_URL: http://keycloak:8080
+    KEYCLOAK_URL_HOST: http://localhost:8088
+    KEYCLOAK_REALM: bismar
+
+# Секреты из Vault. Каждый элемент — отдельный VaultStaticSecret,
+# который VSO превращает в обычный Secret, монтируемый целиком
+# через envFrom.
+vaultStaticSecret:
+  enabled: true
+  mount: bismar
+  # Период пересинхронизации. Минута, а не час: пароль, который
+  # поменяли в Vault, должен доехать до пода за время, сравнимое
+  # со временем инцидента.
+  refreshAfter: 60s
+  paths:
+    - postgres
+    - valkey
+
+serviceAccount:
+  create: true
+  name: ""
+
+# Политика авторизации Istio. Пустой список allowedPrincipals
+# означает DENY ALL для этого сервиса — это безопасный дефолт:
+# сервис, которому забыли прописать клиентов, становится недоступен,
+# а не открыт всем.
+authorizationPolicy:
+  enabled: true
+  allowedPrincipals: []
+  # Разрешить обращения из-за пределов меша (ingress gateway).
+  allowIngressGateway: false
+
+# Маршрут через ingress gateway. Включается только у api-gateway:
+# остальные сервисы не должны быть доступны снаружи.
+ingressRoute:
+  enabled: false
+  hosts:
+    - "*"
+  prefix: /
+
+# Ретраи и таймауты для вызовов ЭТОГО сервиса другими сервисами меша.
+trafficPolicy:
+  enabled: true
+  retries:
+    attempts: 3
+    perTryTimeout: 2s
+    # Только безопасные для повтора условия. unavailable означает,
+    # что соединение не состоялось; retriable-status-codes и
+    # cancelled сюда НЕ входят: повтор отменённого запроса или
+    # запроса, который сервер успел обработать, может создать
+    # второй заказ.
+    retryOn: connect-failure,refused-stream,unavailable
+  timeout: 15s
+
+# Проверки живости и готовности. Разные эндпоинты не для симметрии:
+# livez отвечает «процесс жив», readyz — «зависимости доступны».
+# Один эндпоинт на оба означал бы перезапуск пода из-за недоступной
+# базы, что базу не лечит.
+probes:
+  liveness:
+    path: /livez
+    initialDelaySeconds: 5
+    periodSeconds: 10
+  readiness:
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    failureThreshold: 6
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []

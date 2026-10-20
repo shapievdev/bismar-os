@@ -110,6 +110,18 @@ make schedule-resume    # включить расписание (07:00 Europe/Mo
 make schedule-pause     # выключить
 ```
 
+Режим Kubernetes поднимается **поверх** профиля core: узлы kind
+подключаются к его docker-сети, и stateful-часть (Citus, Kafka,
+ClickHouse, Keycloak, Temporal) берётся оттуда, а не поднимается
+второй раз. Нужны `terraform`, `kubectl` и `kind`:
+
+```bash
+make up-core && make images   # core и образы сервисов
+make k8s-up                   # kind + Istio ambient + Vault + Argo CD
+make smoke-k8s                # mTLS STRICT, секреты из Vault, общие данные
+make k8s-down                 # гасит только кластер, compose не трогает
+```
+
 `make help` — полный список целей.
 
 ---
@@ -181,7 +193,9 @@ make schedule-pause     # выключить
 | YDB UI | http://localhost:8765 | — |
 | Cloudberry | `psql -h localhost -p 5435` | `gpadmin` / `cloudberry_local_pwd` |
 | Citus coordinator | `psql -h localhost -p 5432` | `bismar` / `bismar_local_pwd` |
-| Argo CD (k8s) | https://localhost:8443 | через Keycloak |
+| Argo CD (k8s) | `kubectl -n argocd port-forward svc/argocd-server 8081:80` | через Keycloak |
+| Istio ingress (k8s) | http://localhost:18080 | Bearer JWT Keycloak |
+| Vault UI (k8s) | http://localhost:18200/ui | токен из `VAULT_DEV_ROOT_TOKEN` |
 
 Все логины — из `.env`. В репозитории лежит только `.env.example`.
 
@@ -247,6 +261,9 @@ Row-level security в Cube строится ровно по этим атриб�
 | **Flink → ClickHouse** | официального JDBC-коннектора для Flink 2.x нет | собственный sink на Flink Sink V2 + `clickhouse-jdbc` 0.10.0 в `flink-jobs/`. Это рабочий код, а не заглушка: батчи, retry, идемпотентность через `ReplacingMergeTree` |
 | **Dagster + Keycloak** | у Dagster OSS нет нативного OIDC | перед Dagster стоит `oauth2-proxy`, который проверяет OIDC Keycloak и пробрасывает заголовки. Сам Dagster слушает только внутреннюю сеть |
 | **Kafka: 1 брокер** | на ноутбуке 3 брокера не нужны | один брокер в KRaft-режиме, но все топики создаются скриптом `scripts/kafka-topics.sh`, который берёт `KAFKA_REPLICATION_FACTOR`/`KAFKA_MIN_INSYNC_REPLICAS` из `.env`. Прод-значения (3/2) лежат в `deploy/k8s/platform/strimzi/` |
+| **Vault в dev-режиме** | Vault без dev-режима требует распечатывания (unseal) пятью ключами Шамира после каждого перезапуска | в локальном k8s-режиме Vault поднимается с `server.dev.enabled=true`: хранит данные в памяти и не требует unseal. Секреты в него заливает `scripts/vault-seed.sh` из `.env`, а Vault Secrets Operator доставляет их в поды — путь «секрет только из Vault» (правило 5 ТЗ) работает целиком, но хранилище не переживает перезапуск пода. Прод-путь — Raft + auto-unseal через KMS |
+| **Argo CD без удалённого git** | Argo CD читает манифесты из git-репозитория, а не с диска хоста | если у репозитория нет `remote origin`, `make k8s-up` поднимает кластер, Istio, Vault и Argo CD, **пропускает приложения** и говорит об этом прямо, предлагая два варианта: закоммитить тег образа в `deploy/k8s/values/` (это и есть GitOps) или поставить чарты напрямую через `helm install`. Молчаливый GitOps из рабочей копии был бы хуже: он не отслеживает коммиты, а выглядел бы работающим |
+| **Istio 1.30.6 вместо 1.31.2** | Helm-чартов для ветки 1.31 нет в официальном репозитории (проверено 20.10.2026, все пять чартов отдают 404) | взята последняя версия с опубликованными чартами. Подробности и таблица проверки — VERSIONS.md, решение 15 |
 | **Stateful-компоненты в k8s-режиме** | поднимать Kafka/Citus/ClickHouse второй раз в kind на ноутбуке нереально | kind-кластер подключается к docker-сети compose, Go-сервисы в k8s обращаются к тем же stateful-компонентам из compose. Прод-манифесты (Strimzi, Altinity, Citus) лежат в `deploy/k8s/platform/` и локально не применяются |
 
 ---
@@ -264,8 +281,8 @@ Row-level security в Cube строится ровно по этим атриб�
 | `governance/` | `contracts/` — ODCS-контракты и сверки между хранилищами; `openmetadata/` — структура каталога, правила назначения доменов, конфиги ingestion |
 | `observability/` | OTel Collector, Grafana provisioning и дашборды, Loki, Tempo, VictoriaMetrics |
 | `deploy/compose/` | docker-compose с профилями, Dockerfile-ы, конфиги сервисов |
-| `deploy/k8s/` | Helm-чарты, app-of-apps Argo CD, `platform/` (прод-операторы) |
-| `infra/terraform/` | `local` (kind + Helm), `cloud` (скелет для Yandex Cloud) |
+| `deploy/k8s/` | `charts/go-service` (один чарт на все Go-сервисы), `values/` (по сервису), `apps/` (Application'ы Argo CD, mTLS STRICT), `platform/` (прод-операторы, локально не применяются) |
+| `infra/terraform/` | `local` (kind на 3 узла + Istio ambient + Vault + VSO + Argo CD), `cloud` (скелет Yandex Cloud: сеть, Managed K8s/PostgreSQL/Kafka/ClickHouse, Object Storage — только `validate`) |
 | `scripts/` | `seed`, `smoke/*`, `break-data`, миграции, вспомогательные |
 
 ---

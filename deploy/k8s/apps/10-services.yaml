@@ -1,0 +1,119 @@
+# Приложения Argo CD для Go-сервисов.
+#
+# Одно Application на сервис, все из одного чарта go-service
+# с разными values. Отдельный чарт на каждый сервис означал бы пять
+# копий одного Deployment, которые расходятся при первой правке.
+#
+# Теги образов проставляет scripts/k8s-up.sh из .env: compose и kind
+# должны работать на ОДНИХ образах, иначе «в compose работает, в k8s
+# нет» означало бы разные сборки, а не разную конфигурацию.
+# В этих манифестах тег остаётся плейсхолдером __IMAGE_TAG__ —
+# lint-repo.sh не пропустил бы здесь latest.
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: api-gateway
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: __GIT_REPO_URL__
+    targetRevision: __GIT_REVISION__
+    path: deploy/k8s/charts/go-service
+    helm:
+      releaseName: api-gateway
+      valueFiles:
+        - ../../values/api-gateway.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bismar
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: catalog-svc
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: __GIT_REPO_URL__
+    targetRevision: __GIT_REVISION__
+    path: deploy/k8s/charts/go-service
+    helm:
+      releaseName: catalog-svc
+      valueFiles:
+        - ../../values/catalog-svc.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bismar
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: orders-svc
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: __GIT_REPO_URL__
+    targetRevision: __GIT_REVISION__
+    path: deploy/k8s/charts/go-service
+    helm:
+      releaseName: orders-svc
+      valueFiles:
+        - ../../values/orders-svc.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bismar
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: stock-svc
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: __GIT_REPO_URL__
+    targetRevision: __GIT_REVISION__
+    path: deploy/k8s/charts/go-service
+    helm:
+      releaseName: stock-svc
+      valueFiles:
+        - ../../values/stock-svc.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bismar
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

@@ -1,0 +1,59 @@
+# Flink в облаке: FlinkDeployment вместо session-кластера compose.
+#
+# Локально НЕ применяется.
+#
+# Application mode, а не session: у каждой джобы свой JobManager,
+# и падение одной не уносит остальные. В compose наоборот —
+# session-кластер, потому что четыре отдельных JobManager'а
+# на ноутбуке это 4 ГБ впустую. Это разные компромиссы для разных
+# условий, а не «правильный» и «упрощённый» варианты.
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: sales-aggregates
+spec:
+  image: bismar/flink-jobs:1
+  flinkVersion: v2_2
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "2"
+    # Чекпоинты в S3: exactly-once держится на них, а локальный диск
+    # TaskManager'а для них не годится — под пересоздаётся, и
+    # состояние окон исчезает вместе с ним.
+    state.backend.type: rocksdb
+    state.checkpoints.dir: s3://bismar-prod-lake/flink/checkpoints
+    state.savepoints.dir: s3://bismar-prod-lake/flink/savepoints
+    execution.checkpointing.interval: "30s"
+    execution.checkpointing.mode: EXACTLY_ONCE
+    # HA в Kubernetes: при падении JobManager'а новый поднимается
+    # и продолжает с последнего чекпоинта, а не с начала топика.
+    high-availability.type: kubernetes
+    high-availability.storageDir: s3://bismar-prod-lake/flink/ha
+    restart-strategy.type: exponential-delay
+  serviceAccount: flink
+  jobManager:
+    resource:
+      memory: 2048m
+      cpu: 1
+  taskManager:
+    replicas: 2
+    resource:
+      memory: 4096m
+      cpu: 2
+  job:
+    jarURI: local:///opt/flink/usrlib/bismar-flink-jobs.jar
+    entryClass: pro.bismar.flink.MainKt
+    args: ["sales-aggregates"]
+    parallelism: 4
+    # upgradeMode: savepoint — без него обновление джобы теряет
+    # состояние окон, и первые 15 минут после деплоя агрегаты
+    # считаются с нуля. Выглядит это как провал продаж.
+    upgradeMode: savepoint
+    state: running
+  podTemplate:
+    spec:
+      containers:
+        - name: flink-main-container
+          envFrom:
+            # Доступы к Kafka, S3 и ClickHouse — из Vault через VSO.
+            - secretRef:
+                name: flink-jobs-secrets

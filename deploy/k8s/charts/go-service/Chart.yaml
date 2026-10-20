@@ -1,0 +1,15 @@
+apiVersion: v2
+name: go-service
+description: >-
+  Чарт для Go-сервисов BISMAR на ConnectRPC. Один чарт на все сервисы:
+  они отличаются образом, портом и набором секретов, а не структурой
+  манифестов. Отдельный чарт на каждый означал бы пять копий одного
+  Deployment, которые расходятся при первой правке.
+type: application
+version: 1.0.0
+# appVersion не задан осознанно: версия приложения приходит из тега
+# образа в values, а дубль в Chart.yaml пришлось бы обновлять вторым
+# местом и он бы отставал.
+maintainers:
+  - name: data-platform
+home: https://bismar.pro

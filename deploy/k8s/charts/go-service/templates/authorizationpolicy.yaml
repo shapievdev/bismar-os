@@ -1,0 +1,57 @@
+{{- if .Values.authorizationPolicy.enabled }}
+# Кто имеет право обращаться к этому сервису.
+#
+# Политика работает поверх mTLS: principal — это SPIFFE-идентификатор
+# вызывающего, а он выдаётся Istio по ServiceAccount пода и подделать
+# его нельзя, не получив ключ. Поэтому «orders-svc может звать
+# stock-svc» здесь — проверяемое утверждение, а не договорённость.
+#
+# Пустой allowedPrincipals означает, что бизнес-трафик не разрешён
+# никому. Это сознательный безопасный дефолт: сервис, которому забыли
+# прописать клиентов, становится недоступен, а не открыт всем.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ include "go-service.name" . }}
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "go-service.selectorLabels" . | nindent 6 }}
+  action: ALLOW
+  {{- $principals := .Values.authorizationPolicy.allowedPrincipals }}
+  {{- if .Values.authorizationPolicy.allowIngressGateway }}
+  {{- $principals = append $principals "cluster.local/ns/istio-system/sa/istio-ingressgateway" }}
+  {{- end }}
+  rules:
+    # Проверки живости и готовности разрешены ВСЕГДА и без требования
+    # к источнику — даже когда бизнес-трафик запрещён всем.
+    #
+    # kubelet не участник меша: у него нет сертификата Istio, и его
+    # запрос не несёт SPIFFE-идентификатора. Правило с принципалом
+    # или с namespace его не пропустит, readinessProbe получит 403,
+    # под никогда не станет готовым — и выглядеть это будет как
+    # неработающий сервис, а не как закрытая политика.
+    #
+    # Поэтому сервис без объявленных клиентов остаётся недоступным,
+    # но ЗДОРОВЫМ: это диагностируемое состояние, в отличие от пода,
+    # который вечно не готов по непонятной причине.
+    #
+    # Исключение ограничено двумя путями, которые не отдают данных:
+    # /livez возвращает «процесс жив», /readyz — список доступных
+    # зависимостей без значений.
+    - to:
+        - operation:
+            paths:
+              - {{ .Values.probes.liveness.path | quote }}
+              - {{ .Values.probes.readiness.path | quote }}
+    {{- if $principals }}
+    - from:
+        - source:
+            principals:
+              {{- range $principals }}
+              - {{ . | quote }}
+              {{- end }}
+    {{- end }}
+{{- end }}

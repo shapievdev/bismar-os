@@ -1,0 +1,70 @@
+{{- if .Values.trafficPolicy.enabled }}
+# Ретраи и таймауты при вызовах этого сервиса.
+#
+# VirtualService без маршрутизации по хостам: единственная его задача
+# здесь — задать политику повторов для внутренних вызовов. Ретраи
+# в клиентском коде пришлось бы повторить в пяти сервисах и в web,
+# а здесь они заданы один раз рядом с сервисом, который их требует.
+#
+# Что НЕ входит в retryOn и почему это важно:
+#   - retriable-status-codes и 5xx: сервер мог успеть выполнить
+#     операцию и упасть на ответе. Повтор создал бы второй заказ
+#     или второй резерв;
+#   - cancelled: отменённый запрос повторять незачем — клиент уже ушёл.
+# Остаются только условия, при которых запрос гарантированно
+# не дошёл: соединение не состоялось, поток отвергнут, апстрим
+# недоступен.
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ include "go-service.name" . }}
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+spec:
+  hosts:
+    - {{ include "go-service.name" . }}
+  http:
+    - route:
+        - destination:
+            host: {{ include "go-service.name" . }}
+            port:
+              number: {{ .Values.port }}
+      timeout: {{ .Values.trafficPolicy.timeout }}
+      retries:
+        attempts: {{ .Values.trafficPolicy.retries.attempts }}
+        perTryTimeout: {{ .Values.trafficPolicy.retries.perTryTimeout }}
+        retryOn: {{ .Values.trafficPolicy.retries.retryOn | quote }}
+---
+# Пул соединений и outlier detection.
+#
+# Outlier detection нужен не для красоты: без него Envoy продолжает
+# отправлять запросы в под, который отвечает ошибками, и ретраи
+# попадают в тот же сломанный под. Исключение пода из балансировки
+# на 30 секунд делает ретрай осмысленным.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ include "go-service.name" . }}
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+spec:
+  host: {{ include "go-service.name" . }}
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 64
+        connectTimeout: 2s
+      http:
+        # h2MaxRequests, а не http1MaxPendingRequests: соединение
+        # одно, запросы мультиплексируются — это и есть HTTP/2.
+        h2MaxRequests: 256
+        maxRequestsPerConnection: 0
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      # Не больше половины подов одновременно: при двух репликах
+      # исключение обеих означало бы полную недоступность вместо
+      # деградации.
+      maxEjectionPercent: 50
+{{- end }}

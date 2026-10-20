@@ -1,0 +1,63 @@
+# ClickHouse в облаке: 2 шарда × 2 реплики.
+#
+# Локально НЕ применяется: в compose один узел без репликации.
+#
+# Здесь ReplicatedMergeTree и Keeper. Без Keeper две реплики
+# схлопывали бы дубли ReplacingMergeTree независимо друг от друга
+# и давали расходящиеся ответы на один и тот же запрос — а витрина
+# остатков собрана именно на ReplacingMergeTree.
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata:
+  name: bismar
+spec:
+  configuration:
+    clusters:
+      - name: bismar
+        layout:
+          shardsCount: 2
+          replicasCount: 2
+    zookeeper:
+      nodes:
+        - host: bismar-keeper
+          port: 2181
+    users:
+      # Пароль берётся из Secret'а, который создаёт VSO из Vault.
+      # Полей password и password_sha256_hex здесь нет осознанно:
+      # пароль в манифесте запрещён правилом 5 ТЗ.
+      bismar/k8s_secret_password: bismar-clickhouse/password
+      bismar/networks/ip:
+        - "10.0.0.0/8"
+        - "172.16.0.0/12"
+    profiles:
+      # Лимит памяти на запрос: без него один тяжёлый JOIN уносит
+      # узел целиком, и падает не запрос, а витрина.
+      default/max_memory_usage: "10000000000"
+      default/max_execution_time: "300"
+  defaults:
+    templates:
+      podTemplate: clickhouse
+      dataVolumeClaimTemplate: data
+  templates:
+    podTemplates:
+      - name: clickhouse
+        spec:
+          containers:
+            - name: clickhouse
+              # LTS-ветка, как и в compose (VERSIONS.md, решение 8):
+              # версии должны совпадать, иначе DDL, проверенный
+              # локально, может не примениться в облаке.
+              image: clickhouse/clickhouse-server:26.8.31.2-alpine
+              resources:
+                requests:
+                  memory: 8Gi
+                  cpu: "2"
+                limits:
+                  memory: 12Gi
+    volumeClaimTemplates:
+      - name: data
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 500Gi

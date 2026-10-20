@@ -1,0 +1,52 @@
+# api-gateway — единственная граница доверия.
+#
+# Только он смотрит наружу и только он проверяет JWT Keycloak.
+# Остальные сервисы доверяют заголовкам, которые он проставил
+# (services/pkg/auth), и именно поэтому обращаться к ним снаружи
+# нельзя — иначе эти заголовки подделал бы любой клиент.
+nameOverride: api-gateway
+
+image:
+  repository: bismar/api-gateway
+  tag: "__IMAGE_TAG__"
+
+port: 8010
+replicaCount: 1
+
+env:
+  BISMAR_ENV: local
+  LOG_LEVEL: info
+  LOG_FORMAT: json
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  # Апстримы внутри меша: короткие имена Service, а не адреса compose.
+  # Это те вызовы, которые идут через mTLS и ретраи Istio.
+  CATALOG_SVC_ADDR: http://catalog-svc:9011
+  ORDERS_SVC_ADDR: http://orders-svc:9012
+  STOCK_SVC_ADDR: http://stock-svc:9013
+  AI_DIRECTORS_SVC_ADDR: http://ai-directors-svc:9014
+
+vaultStaticSecret:
+  enabled: true
+  mount: bismar
+  refreshAfter: 60s
+  paths:
+    - keycloak
+
+authorizationPolicy:
+  enabled: true
+  # Снаружи — только через ingress gateway.
+  allowIngressGateway: true
+  allowedPrincipals: []
+
+ingressRoute:
+  enabled: true
+  hosts:
+    - "*"
+  prefix: /
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    memory: 224Mi

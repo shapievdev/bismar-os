@@ -1,0 +1,36 @@
+# orders-svc — заказы, transactional outbox, запуск workflow.
+nameOverride: orders-svc
+
+image:
+  repository: bismar/orders-svc
+  tag: "__IMAGE_TAG__"
+
+port: 9012
+
+vaultStaticSecret:
+  enabled: true
+  mount: bismar
+  refreshAfter: 60s
+  paths:
+    - postgres
+    - keycloak
+
+authorizationPolicy:
+  enabled: true
+  # api-gateway — от имени пользователя; workflows — активности
+  # Temporal-воркера, которые подтверждают и отменяют заказы.
+  allowedPrincipals:
+    - cluster.local/ns/bismar/sa/api-gateway
+    - cluster.local/ns/bismar/sa/workflows
+
+trafficPolicy:
+  enabled: true
+  retries:
+    # Два повтора вместо трёх: создание заказа — не идемпотентная
+    # операция, и чем меньше повторов, тем меньше шансов, что
+    # «не дошло» окажется «дошло дважды». Условия повтора те же:
+    # только гарантированно не доставленные запросы.
+    attempts: 2
+    perTryTimeout: 3s
+    retryOn: connect-failure,refused-stream,unavailable
+  timeout: 20s

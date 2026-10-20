@@ -31,11 +31,21 @@ fi
 # ---------- 2. секреты ----------
 # В k8s-манифестах и terraform не должно быть литеральных паролей:
 # всё приходит из Vault через VaultStaticSecret.
-# В k8s-манифестах и terraform не должно быть литеральных паролей:
-# всё приходит из Vault через VaultStaticSecret.
+#
+# Разрешены только формы «значение приходит извне»:
+#   - ссылки на Secret (secretKeyRef, existingSecret, secretName);
+#   - ссылки на переменные terraform (var.x, local.x, data.*);
+#   - плейсхолдеры __NAME__, которые подставляются при применении;
+#   - ссылки Argo CD на ключ Secret'а ($oidc.keycloak.clientSecret).
 secret_hits=$(grep -rniE '(password|secret|token|api[_-]?key)[[:space:]]*[:=][[:space:]]*["'"'"']?[A-Za-z0-9/+_.-]{8,}' \
   deploy/k8s infra/terraform 2>/dev/null \
   | grep -vE '(secretKeyRef|valueFrom|vaultAuthRef|secretName|_PASSWORD_FILE|existingSecret|description|variable |# )' \
+  `# k8s_secret_password — способ оператора Altinity сослаться` \
+  `# на Secret в формате namespace/name, а не значение пароля.` \
+  | grep -vE 'k8s_secret_password' \
+  | grep -vE '=[[:space:]]*(var|local|data|module)\.' \
+  | grep -vE '__[A-Z_]+__' \
+  | grep -vE '\$(oidc|[A-Za-z_]+)\.' \
   | grep -vE '\.md:' || true)
 if [[ -n "$secret_hits" ]]; then
   say "✗ похоже на секрет в манифесте (должен приходить из Vault):"

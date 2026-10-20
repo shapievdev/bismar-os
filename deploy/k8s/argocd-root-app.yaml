@@ -1,0 +1,54 @@
+# Корневое приложение (app-of-apps).
+#
+# Применяется kubectl'ом из scripts/k8s-up.sh после terraform apply,
+# а не terraform'ом. Причина техническая: kubernetes_manifest читает
+# схему CRD на этапе plan, а CRD Argo CD появляются только после его
+# установки — то есть первый apply в чистом окружении падал бы всегда.
+#
+# Дальше Argo CD читает deploy/k8s/apps сам и создаёт по одному
+# Application на сервис. Terraform к приложениям больше не имеет
+# отношения: у объекта не должно быть двух владельцев, иначе
+# `terraform apply` возвращал бы к состоянию из git ровно то, что
+# Argo CD только что синхронизировал.
+#
+# __GIT_REPO_URL__ и __GIT_REVISION__ подставляет k8s-up.sh.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bismar-root
+  namespace: argocd
+  finalizers:
+    # Без финализатора удаление Application оставляет все дочерние
+    # объекты в кластере сиротами.
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    app.kubernetes.io/part-of: bismar-ai-os
+spec:
+  project: default
+  source:
+    repoURL: __GIT_REPO_URL__
+    targetRevision: __GIT_REVISION__
+    path: deploy/k8s/apps
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      # selfHeal: ручная правка в кластере откатывается к состоянию
+      # из git. Иначе «а я тут подкрутил» становится невидимой
+      # частью конфигурации.
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      # ServerSideApply: манифесты Istio и объекты VSO не влезают
+      # в аннотацию last-applied-configuration.
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

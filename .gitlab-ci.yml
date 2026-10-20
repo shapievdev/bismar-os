@@ -284,17 +284,46 @@ verify:helm:
   stage: verify
   image: $HELM_IMAGE
   script:
-    - helm lint deploy/k8s/charts/go-service
-    - helm template bismar deploy/k8s/charts/go-service --values deploy/k8s/charts/go-service/values.yaml > /dev/null
+    # Чарт проверяется на РЕАЛЬНЫХ values каждого сервиса, а не
+    # на собственных значениях по умолчанию: в них image.tag пустой,
+    # и шаблон намеренно падает (тег latest запрещён правилом 2 ТЗ).
+    - |
+      for values in deploy/k8s/values/*.yaml; do
+        svc="$(basename "$values" .yaml)"
+        echo "--- helm lint + template: $svc"
+        helm lint deploy/k8s/charts/go-service -f "$values" --set image.tag=ci
+        helm template "$svc" deploy/k8s/charts/go-service \
+          -f "$values" --set image.tag=ci -n bismar > /dev/null
+      done
+    # Проверка того, что защита от пустого тега работает: без тега
+    # рендеринг обязан падать.
+    - |
+      if helm template x deploy/k8s/charts/go-service -n bismar >/dev/null 2>&1; then
+        echo "✘ чарт отрендерился без image.tag — защита от latest не работает"
+        exit 1
+      fi
+      echo "✔ пустой image.tag отвергается"
     - echo "✔ Helm-чарты валидны"
 
 verify:k8s-manifests:
   stage: verify
   image: alpine/k8s:1.35.0
   script:
-    - kubectl apply --dry-run=client -R -f deploy/k8s/apps/
-    - for d in deploy/k8s/platform/*/; do
-        echo "--- $d";
-        kubectl apply --dry-run=client -R -f "$d" || exit 1;
+    # Плейсхолдеры подставляются перед проверкой: с ними манифест
+    # валиден как YAML, но проверять стоит то, что реально применяется.
+    - |
+      mkdir -p /tmp/rendered
+      for f in deploy/k8s/apps/*.yaml deploy/k8s/argocd-root-app.yaml; do
+        sed -e 's|__GIT_REPO_URL__|https://example.invalid/bismar.git|g' \
+            -e 's|__GIT_REVISION__|HEAD|g' \
+            -e 's|__IMAGE_TAG__|ci|g' "$f" > "/tmp/rendered/$(basename "$f")"
+      done
+      kubectl apply --dry-run=client -R -f /tmp/rendered/
+    # platform/: только манифесты. values.yaml чарта Temporal — это
+    # values Helm, а не ресурс Kubernetes, и kubectl на нём упал бы.
+    - |
+      for f in $(find deploy/k8s/platform -name '*.yaml' -not -name 'values.yaml'); do
+        echo "--- $f"
+        kubectl apply --dry-run=client -f "$f" || exit 1
       done
     - echo "✔ k8s-манифесты валидны"

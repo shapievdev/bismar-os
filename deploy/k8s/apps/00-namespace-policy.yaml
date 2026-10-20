@@ -1,0 +1,76 @@
+# mTLS STRICT для всего namespace.
+#
+# Это главный манифест этапа. STRICT означает: незашифрованное
+# соединение между подами отвергается, а не «шифруется, если
+# получится». PERMISSIVE, который стоит по умолчанию, выглядит так же
+# в нормальной работе — и ровно поэтому бесполезен: с ним нельзя
+# утверждать, что трафик шифруется, потому что plaintext тоже пройдёт.
+#
+# Проверяется в scripts/smoke/k8s.sh: запрос из пода вне меша должен
+# быть отвергнут, а не обработан.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: bismar
+  labels:
+    app.kubernetes.io/part-of: bismar-ai-os
+spec:
+  mtls:
+    mode: STRICT
+---
+# Исключение для stateful-компонентов из compose.
+#
+# Citus, Kafka, ClickHouse и Keycloak живут в docker-сети compose
+# и в меш не входят: у них нет ни sidecar'а, ни ztunnel'а, ни
+# сертификата Istio. Без этого правила STRICT распространился бы
+# и на исходящие соединения к ним, и каждый запрос к базе падал бы
+# на рукопожатии TLS, которого там нет.
+#
+# Это цена решения «не дублировать stateful-часть в kind», и она
+# названа здесь, а не спрятана: в проде такие компоненты либо
+# входят в меш, либо выносятся в ServiceEntry с явным TLS.
+apiVersion: networking.istio.io/v1
+kind: ServiceEntry
+metadata:
+  name: compose-stateful
+  namespace: bismar
+  labels:
+    app.kubernetes.io/part-of: bismar-ai-os
+spec:
+  hosts:
+    - citus-coordinator
+    - kafka
+    - schema-registry
+    - clickhouse
+    - valkey
+    - temporal
+    - keycloak
+    - otel-collector
+  location: MESH_EXTERNAL
+  resolution: DNS
+  ports:
+    - number: 5432
+      name: postgres
+      protocol: TCP
+    - number: 9092
+      name: kafka
+      protocol: TCP
+    - number: 8081
+      name: schema-registry-http
+      protocol: HTTP
+    - number: 8123
+      name: clickhouse-http
+      protocol: HTTP
+    - number: 6379
+      name: valkey
+      protocol: TCP
+    - number: 7233
+      name: temporal-grpc
+      protocol: GRPC
+    - number: 8080
+      name: keycloak-http
+      protocol: HTTP
+    - number: 4317
+      name: otlp-grpc
+      protocol: GRPC

@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "go-service.name" . }}
+  labels:
+    {{- include "go-service.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "go-service.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "go-service.labels" . | nindent 8 }}
+      annotations:
+        # Пересоздание пода при изменении конфигурации: без хеша
+        # ConfigMap под продолжает работать со старыми значениями,
+        # и «изменил конфиг, ничего не поменялось» выглядит как
+        # неработающая конфигурация.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "go-service.serviceAccountName" . }}
+      securityContext:
+        runAsNonRoot: true
+        # 65532 — nonroot из distroless-образа, на котором собраны
+        # сервисы. Любой другой UID не нашёл бы бинарник.
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ include "go-service.name" . }}
+          image: {{ include "go-service.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: {{ .Values.portName }}
+              containerPort: {{ .Values.port }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "go-service.name" . }}-env
+            {{- if .Values.vaultStaticSecret.enabled }}
+            {{- range .Values.vaultStaticSecret.paths }}
+            # Secret'ы создаёт Vault Secrets Operator из VaultStaticSecret.
+            # optional: false осознанно — под, поднявшийся без пароля
+            # к базе, падал бы на каждом запросе вместо того, чтобы
+            # честно не стартовать.
+            - secretRef:
+                name: {{ include "go-service.name" $ }}-{{ . }}
+                optional: false
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            # Файловая система только для чтения: Go-сервисы ничего
+            # не пишут на диск, а возможность записи — это лишняя
+            # поверхность для закрепления.
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: {{ .Values.probes.liveness.path }}
+              port: {{ .Values.portName }}
+            initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.probes.readiness.path }}
+              port: {{ .Values.portName }}
+            initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
+            failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

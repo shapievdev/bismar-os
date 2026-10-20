@@ -714,28 +714,65 @@
 - **Что:** локальный кластер в Docker, 3 узла.
 - **Зачем:** проверить, что платформенный слой (GitOps, mTLS, секреты) работает,
   не поднимая облако.
-- **Где:** `infra/terraform/local/`. Кластер подключается к docker-сети compose,
-  поэтому Go-сервисы в k8s используют те же stateful-компоненты.
-- **Проверить:** `make k8s-up && kubectl get pods -n bismar`
+- **Где:** `infra/terraform/local/`. Узлы подключаются к docker-сети compose
+  (`terraform_data.join_compose_network`), поэтому Go-сервисы в k8s работают
+  с ТЕМИ ЖЕ данными. Это не экономия: подними Kafka и Citus второй раз
+  внутри kind — и сравнивать поведение режимов станет бессмысленно,
+  расхождение будет означать «разные данные», а не «разная конфигурация».
+- **Версия Kubernetes:** v1.34.11, закреплена дайджестом образа узла.
+  Не последняя v1.37.0 — запас в одну минорную версию относительно
+  Istio 1.30 (VERSIONS.md, решение 15).
+- **Предусловие:** поднятый профиль core. Без него `k8s-up` падает
+  на понятном сообщении, а не на середине `terraform apply`.
+- **Проверить:** `make k8s-up && make smoke-k8s`
 
 ### Argo CD
 
 - **Что:** GitOps-доставка.
 - **Зачем:** состояние кластера описано в git; `kubectl apply` руками не нужен.
-- **Где:** app-of-apps — `deploy/k8s/apps/`, общий Helm-чарт для Go-сервисов —
-  `deploy/k8s/charts/go-service/`.
-- **Проверить:** https://localhost:8443 → все приложения `Synced / Healthy`
+- **Где:** корневое приложение — `deploy/k8s/argocd-root-app.yaml`,
+  дочерние — `deploy/k8s/apps/`, общий Helm-чарт — `deploy/k8s/charts/go-service/`,
+  значения по сервису — `deploy/k8s/values/`.
+- **Граница с terraform:** terraform ставит только Argo CD, приложения
+  разворачивает Argo CD. У объекта не должно быть двух владельцев, иначе
+  `terraform apply` возвращал бы к состоянию из git ровно то, что Argo CD
+  только что синхронизировал.
+- **Корневое приложение применяется kubectl'ом из `k8s-up.sh`**, а не
+  terraform'ом: `kubernetes_manifest` читает схему CRD на этапе plan,
+  а CRD Argo CD появляются только после его установки — первый apply
+  в чистом окружении падал бы всегда.
+- **Вход через Keycloak** (клиент `argocd` в realm). Секрет клиента —
+  ссылка `$oidc.keycloak.clientSecret` на ключ Secret'а, который создаёт
+  VSO из Vault.
+- **Проверить:** `kubectl -n argocd port-forward svc/argocd-server 8081:80`
+  → все приложения `Synced / Healthy`
 
 ### Istio
 
 - **Что:** service mesh.
 - **Зачем:** mTLS между сервисами без изменений в коде + декларативный ответ
   на вопрос «кто кого может вызывать».
-- **Где:** `deploy/k8s/platform/istio/`: `PeerAuthentication` (STRICT в namespace `bismar`),
-  `AuthorizationPolicy` на каждый сервис, `VirtualService` с ретраями и таймаутами для gRPC,
-  ingress gateway для `web` и `api-gateway`.
-- **Проверить:** `make smoke-k8s` — пробует вызвать `orders-svc` в обход политики
-  и ожидает `RBAC: access denied`.
+- **Версия 1.30.6**, а не последняя 1.31.2: чартов для 1.31 нет
+  (VERSIONS.md, решение 15).
+- **Где:** установка — `infra/terraform/local/istio.tf` (пять чартов
+  в обязательном порядке base → istiod → cni → ztunnel → gateway);
+  `PeerAuthentication` STRICT и `ServiceEntry` для компонентов compose —
+  `deploy/k8s/apps/00-namespace-policy.yaml`; `AuthorizationPolicy`,
+  `VirtualService` с ретраями и `DestinationRule` — в чарте `go-service`.
+- **mTLS STRICT, а не PERMISSIVE.** PERMISSIVE выглядит точно так же
+  в нормальной работе — и ровно поэтому бесполезен: с ним нельзя
+  утверждать, что трафик шифруется, потому что plaintext тоже пройдёт.
+- **Ретраи только для безопасных условий:** `connect-failure`,
+  `refused-stream`, `unavailable`. `5xx` и `retriable-status-codes`
+  исключены осознанно — сервер мог успеть выполнить операцию и упасть
+  на ответе, и повтор создал бы второй заказ.
+- **ServiceEntry для stateful-части compose** — цена решения
+  «не дублировать Kafka и Citus в kind»: они не входят в меш, и без
+  явного исключения STRICT распространился бы на исходящие соединения
+  к ним, а каждый запрос к базе падал бы на рукопожатии TLS, которого
+  там нет.
+- **Проверить:** `make smoke-k8s` — отправляет plaintext-запрос из пода
+  вне меша и ожидает отказ, а не 200.
 - **ADR:** [0010-istio-ambient-vs-sidecar.md](adr/0010-istio-ambient-vs-sidecar.md)
 
 ### Vault
@@ -745,9 +782,23 @@
   `scripts/lint-repo.sh` и `smoke-k8s`.
 - **Где:** политики и роли — `infra/terraform/local/vault.tf`,
   `VaultStaticSecret` на каждый сервис — `deploy/k8s/charts/go-service/templates/`.
+- **Путь секрета:** `.env` → `scripts/vault-seed.sh` → KV v2 в Vault →
+  `VaultStaticSecret` → обычный Secret → `envFrom` в поде. Ключи внутри
+  секрета — это имена переменных окружения, которые читает
+  `services/pkg/config`, а не выдуманные заново.
+- **Права VSO — только чтение** своего пути: скомпрометированный оператор
+  не должен уметь подменить секрет, только прочитать. Роль привязана
+  к конкретному ServiceAccount и namespace, а не к `*`.
+- **`rolloutRestartTargets`:** Go-сервисы читают окружение при старте,
+  поэтому обновлённый Secret сам по себе ничего не меняет — VSO
+  перезапускает Deployment.
+- **Dev-режим — честная заглушка**, описанная в README: данные в памяти,
+  без unseal. Прод-путь — Raft + auto-unseal через KMS.
 - **Проверить:**
   ```bash
-  kubectl -n bismar get secret orders-svc-secrets -o jsonpath='{.metadata.annotations}'
+  make smoke-k8s   # блок 5: владелец Secret'а — VaultStaticSecret
+  kubectl -n bismar get secret api-gateway-keycloak \
+    -o jsonpath='{.metadata.ownerReferences[0].kind}'
   ```
 
 ### Terraform

@@ -206,12 +206,15 @@ smoke-all: check-env ## Сквозной сценарий из раздела 7 
 #######################################################################
 # k8s
 #######################################################################
-.PHONY: k8s-up k8s-down
+.PHONY: k8s-up k8s-down vault-seed
 k8s-up: ## kind-кластер + Istio + Argo CD + Vault + app-of-apps
 	$(ROOT)/scripts/k8s-up.sh
 
-k8s-down: ## Удалить kind-кластер
+k8s-down: ## Удалить kind-кластер (профиль compose не затрагивается)
 	$(ROOT)/scripts/k8s-down.sh
+
+vault-seed: ## Залить секреты из .env в Vault (входит в k8s-up)
+	$(ROOT)/scripts/vault-seed.sh
 
 #######################################################################
 # lint / test

@@ -1,0 +1,79 @@
+# Temporal в облаке. Values для чарта temporal 1.7.0.
+#
+# Локально НЕ применяется: в compose Temporal — один контейнер
+# temporalio/server со всеми четырьмя ролями в одном процессе.
+#
+# Здесь роли разнесены по Deployment'ам. Это не усложнение ради
+# усложнения: history и matching масштабируются независимо, и при
+# росте числа workflow не нужно поднимать frontend.
+server:
+  replicaCount: 2
+
+  config:
+    persistence:
+      default:
+        driver: sql
+        sql:
+          driver: postgres12
+          host: bismar-postgres
+          port: 5432
+          database: temporal
+          user: temporal
+          # existingSecret: пароль приезжает Secret'ом из Vault.
+          # Поля password здесь нет осознанно — правило 5 ТЗ.
+          existingSecret: temporal-postgres
+      visibility:
+        driver: sql
+        sql:
+          driver: postgres12
+          host: bismar-postgres
+          port: 5432
+          database: temporal_visibility
+          user: temporal
+          existingSecret: temporal-postgres
+
+  frontend:
+    replicaCount: 2
+  history:
+    replicaCount: 2
+  matching:
+    replicaCount: 2
+  worker:
+    replicaCount: 1
+
+  # Образ переопределён до 1.32.1: чарт 1.7.0 ставит 1.32.0, а
+  # в compose используется 1.32.1. Версии должны совпадать — воркер,
+  # собранный под одну, переигрывает историю другой, и расхождение
+  # проявляется как непонятная ошибка детерминизма.
+  image:
+    repository: temporalio/server
+    tag: 1.32.1
+
+schema:
+  createDatabase:
+    # БД создаёт terraform вместе с кластером PostgreSQL.
+    enabled: false
+  setup:
+    enabled: true
+  update:
+    enabled: true
+
+# Зависимости чарта отключены: Cassandra, Prometheus, Grafana
+# и Elasticsearch в окружении уже есть свои, и вторые экземпляры
+# означали бы две системы мониторинга с разными данными.
+cassandra:
+  enabled: false
+mysql:
+  enabled: false
+postgresql:
+  enabled: false
+prometheus:
+  enabled: false
+grafana:
+  enabled: false
+elasticsearch:
+  enabled: false
+
+web:
+  enabled: true
+  replicaCount: 1
