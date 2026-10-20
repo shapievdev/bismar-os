@@ -1,24 +1,47 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["dom", "dom.iterable", "ES2023"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "ES2023"
+    ],
     "module": "esnext",
     "moduleResolution": "bundler",
-    "jsx": "preserve",
+    // react-jsx, а не preserve: Next 16 переписывает это значение
+    // при первом запуске dev-сервера, и preserve здесь означал бы
+    // расхождение конфига с тем, по которому реально идёт сборка.
+    "jsx": "react-jsx",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "allowJs": false,
-    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
+    "skipLibCheck": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "incremental": true,
     "noEmit": true,
-    "plugins": [{ "name": "next" }],
-    "paths": { "@/*": ["./*"] }
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "allowJs": true
   },
+  // .next/dev/types сюда НЕ добавляется, хотя `next dev` предлагает:
+  // эти файлы существуют только при запущенном dev-сервере, и в чистом
+  // клоне `tsc --noEmit` падал бы на несуществующих путях. В CI
+  // проверка типов идёт без dev-сборки.
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "lib/gen"]
+  "exclude": [
+    "node_modules",
+    "lib/gen"
+  ]
 }

@@ -6,6 +6,11 @@ const nextConfig: NextConfig = {
   // deploy/compose/images/web/Dockerfile).
   output: 'standalone',
   reactStrictMode: true,
+  // Next 16 при запуске dev-сервера генерирует web/AGENTS.md с правилами
+  // для ИИ-агентов. В этом репозитории соглашения живут в docs/ и в
+  // комментариях к коду, а сгенерированный файл только добавляет
+  // четвёртое место, где они могут разойтись.
+  agentRules: false,
   experimental: {
     // Серверные компоненты обращаются к api-gateway по внутреннему адресу.
     serverActions: { bodySizeLimit: '1mb' },
