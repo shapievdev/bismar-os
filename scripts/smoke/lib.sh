@@ -114,6 +114,13 @@ ch() {
     --query "$1" 2>/dev/null | tr -d '\r'
 }
 
+# trino_query SQL — запрос к Trino, результат в stdout без оформления.
+# Нужен профиль lake.
+trino_query() {
+  "${COMPOSE[@]}" exec -T trino trino --output-format=CSV_UNQUOTED \
+    --execute "$1" 2>/dev/null | tr -d '\r' | tail -1
+}
+
 # pg SQL — запрос к координатору Citus.
 pg() {
   "${COMPOSE[@]}" exec -T -e PGPASSWORD="${POSTGRES_PASSWORD}" citus-coordinator \

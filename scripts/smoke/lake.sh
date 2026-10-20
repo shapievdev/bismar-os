@@ -40,6 +40,8 @@ for ns in bronze silver gold; do
   fi
 done
 
+# Многострочный вариант: часть проверок читает список, а не скаляр.
+# Скалярный запрос — trino_query из lib.sh.
 trino_q() {
   "${COMPOSE[@]}" exec -T trino trino --output-format=CSV_UNQUOTED \
     --execute "$1" 2>/dev/null | tr -d '\r'
