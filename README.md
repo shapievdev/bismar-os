@@ -69,6 +69,8 @@ make smoke-core    # сквозная проверка этапа 1
 make up-stream && make smoke-stream          # Flink: агрегаты и аномалии
 make up-lake   && make smoke-lake            # Iceberg + Trino + Spark + Dagster
 make up-ai     && make smoke-ai              # AI-директора (режим заглушки)
+make up-ydb    && make smoke-ydb              # журнал движений на YDB
+make up-mpp    && make smoke-mpp              # Cloudberry (нужна сборка ~1 ч)
 make up-governance && make smoke-governance  # OpenMetadata, контракты, качество
 make k8s-up    && make smoke-k8s             # kind + Argo CD + Istio + Vault
 make smoke-all                               # сквозной сценарий из ТЗ целиком
@@ -90,8 +92,8 @@ make smoke-all                               # сквозной сценарий
 | `ai` | LiteLLM, Qdrant, MLflow, demand-forecast, ai-directors-svc, knowledge-indexer | ~16 ГБ (поверх `core`) | ~24 ГБ |
 | `gpu` | vLLM (chat + embeddings) | + 20 ГБ VRAM | + 35 ГБ |
 | `governance` | OpenMetadata, OpenSearch, ingestion | ~18 ГБ (поверх `core`) | ~26 ГБ |
-| `ydb` | YDB local | ~15 ГБ (поверх `core`) | ~20 ГБ |
-| `mpp` | Apache Cloudberry single-node | ~17 ГБ (поверх `core`) | ~28 ГБ |
+| `ydb` | YDB local (журнал движений остатков) | +2 ГБ к `core` | +2 ГБ |
+| `mpp` | Apache Cloudberry single-node (2 сегмента) | +4 ГБ к `core` | +14 ГБ (включая сборку) |
 | `up-all` | core + stream + lake + ai + governance + ydb | **~30 ГБ** | ~60 ГБ |
 
 У каждого контейнера задан `mem_limit` — цифры выше это **сумма лимитов**, а не фактическое

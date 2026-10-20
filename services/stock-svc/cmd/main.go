@@ -11,6 +11,7 @@ import (
 	"pro.bismar/aios/services/pkg/auth"
 	"pro.bismar/aios/services/pkg/config"
 	"pro.bismar/aios/services/pkg/health"
+	"pro.bismar/aios/services/pkg/ledger"
 	"pro.bismar/aios/services/pkg/logging"
 	bismarotel "pro.bismar/aios/services/pkg/otel"
 	"pro.bismar/aios/services/pkg/outbox"
@@ -20,7 +21,6 @@ import (
 	"pro.bismar/aios/services/pkg/server"
 	"pro.bismar/aios/services/pkg/transport"
 	"pro.bismar/aios/services/stock-svc/internal"
-	"pro.bismar/aios/services/stock-svc/internal/ledger"
 )
 
 var version = "dev"

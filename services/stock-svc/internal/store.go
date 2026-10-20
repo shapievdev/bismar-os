@@ -11,9 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	eventsv1 "pro.bismar/aios/services/gen/bismar/events/v1"
+	"pro.bismar/aios/services/pkg/ledger"
 	"pro.bismar/aios/services/pkg/outbox"
 	"pro.bismar/aios/services/pkg/pg"
-	"pro.bismar/aios/services/stock-svc/internal/ledger"
 )
 
 // ErrInsufficientStock means at least one line could not be reserved.

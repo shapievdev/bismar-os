@@ -1612,6 +1612,76 @@ services:
     networks: [bismar]
 
   #####################################################################
+  # ydb · YDB local (журнал движений остатков)
+  #####################################################################
+  ydb:
+    image: ydbplatform/local-ydb:${YDB_VERSION}
+    # Образ публикуется ТОЛЬКО под linux/amd64 (проверено 19.10.2026).
+    # На Apple Silicon идёт через эмуляцию: функционально корректно,
+    # но бенчмарк записи предупреждает, что сравнивать эмулированный YDB
+    # с нативным Postgres бессмысленно. См. README, раздел «Платформы».
+    platform: linux/amd64
+    profiles: [ydb]
+    restart: unless-stopped
+    environment:
+      YDB_USE_IN_MEMORY_PDISKS: "true"
+      YDB_DEFAULT_LOG_LEVEL: WARN
+      GRPC_PORT: "2136"
+      MON_PORT: "8765"
+      YDB_LOCAL_SURVIVE_RESTART: "true"
+    ports:
+      - "${YDB_GRPC_HOST_PORT}:2136"
+      - "${YDB_UI_HOST_PORT}:8765"
+    volumes:
+      - ydb-data:/ydb_data
+    healthcheck:
+      # /viewer/json/healthcheck — единственный HTTP-эндпоинт, который
+      # отвечает до полной готовности БД и при этом различает состояния.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8765/viewer/json/healthcheck?enable_service_messages=1 | grep -q '\"self_check_result\":\"GOOD\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    mem_limit: 2g
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # mpp · Apache Cloudberry (опционально, требует локальной сборки)
+  #####################################################################
+  cloudberry:
+    # Готового образа сервера Cloudberry не существует ни под одну
+    # архитектуру: на Docker Hub лежат только cbdb-build-* — окружения
+    # для сборки. Образ собирается локально скриптом
+    # scripts/cloudberry-build.sh (~40-60 минут, ~12 ГБ диска), поэтому
+    # профиль mpp опциональный и не входит в up-all.
+    # См. ADR-0009.
+    image: bismar/cloudberry:${CLOUDBERRY_VERSION}
+    profiles: [mpp]
+    restart: unless-stopped
+    environment:
+      CLOUDBERRY_USER: ${CLOUDBERRY_USER}
+      CLOUDBERRY_PASSWORD: ${CLOUDBERRY_PASSWORD}
+      CLOUDBERRY_DB: ${CLOUDBERRY_DB}
+    ports:
+      - "${CLOUDBERRY_HOST_PORT}:5432"
+    volumes:
+      - cloudberry-data:/data
+      - ./scripts:/scripts:ro
+    # Greenplum-производные требуют больших значений SHM для межсегментного
+    # обмена: с дефолтными 64 МБ инициализация кластера падает.
+    shm_size: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "su - gpadmin -c 'psql -d ${CLOUDBERRY_DB} -c \"SELECT 1\"' >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 120s
+    mem_limit: 4g
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
   # tools · запускаются через `docker compose run`, не поднимаются сами
   #####################################################################
   loadgen:
@@ -1635,6 +1705,35 @@ services:
       LOADGEN_RPS: ${LOADGEN_RPS}
       LOADGEN_DURATION: ${LOADGEN_DURATION}
       LOADGEN_SCENARIO: ${LOADGEN_SCENARIO}
+    mem_limit: 256m
+
+  # Бенчмарк журнала движений: один интерфейс, две реализации.
+  # Запускается только через scripts/bench-ledger.sh.
+  ledger-bench:
+    <<: *go-service
+    profiles: [tools]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: ledger-bench
+    image: bismar/ledger-bench:1
+    restart: "no"
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: ledger-bench
+      STOCK_LEDGER_BACKEND: ${STOCK_LEDGER_BACKEND}
+      PG_COORDINATOR_HOST: citus-coordinator
+      PG_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      YDB_ENDPOINT: ${YDB_ENDPOINT}
+      YDB_DATABASE: ${YDB_DATABASE}
+      BENCH_MOVEMENTS: "5000"
+      BENCH_BATCH: "100"
+      LOG_FORMAT: text
     mem_limit: 256m
 
   seed:

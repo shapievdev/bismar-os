@@ -1,0 +1,20 @@
+# Конфигурация инициализации кластера Cloudberry, single-node.
+#
+# Один координатор и два сегмента на одной машине: два сегмента, а не
+# один, чтобы распределение данных и межсегментные join-ы действительно
+# работали — на одном сегменте MPP-поведение не воспроизводится,
+# и сверка с Trino перестала бы что-либо проверять.
+
+ARRAY_NAME="BISMAR Cloudberry"
+SEG_PREFIX=gpseg
+PORT_BASE=6000
+declare -a DATA_DIRECTORY=(/data/primary /data/primary)
+COORDINATOR_HOSTNAME=cloudberry
+COORDINATOR_DIRECTORY=/data/master
+COORDINATOR_PORT=5432
+TRUSTED_SHELL=ssh
+ENCODING=UNICODE
+
+# Зеркала сегментов отключены: на одной машине зеркало не защищает
+# от отказа диска, а место и память тратит вдвое.
+MACHINE_LIST_FILE=/home/gpadmin/hostfile

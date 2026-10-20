@@ -121,7 +121,7 @@
   с высоким темпом записи и запросами «последние N по SKU». Такой профиль нагрузки —
   то, под что YDB спроектирована. Профиль `ydb` позволяет сравнить её с Postgres
   на одинаковом интерфейсе.
-- **Где:** интерфейс `services/stock-svc/internal/ledger/ledger.go`,
+- **Где:** интерфейс `services/pkg/ledger/ledger.go`,
   реализации `ledger_postgres.go` и `ledger_ydb.go`, выбор — `STOCK_LEDGER_BACKEND`.
 - **Проверить:** `make up-ydb && make smoke-ydb`, бенчмарк — `scripts/bench-ledger.sh`.
 - **Внимание:** образ `local-ydb` только amd64; на Apple Silicon идёт через эмуляцию.

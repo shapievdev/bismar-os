@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	stockv1 "pro.bismar/aios/services/gen/bismar/stock/v1"
-	"pro.bismar/aios/services/stock-svc/internal/ledger"
+	"pro.bismar/aios/services/pkg/ledger"
 )
 
 // Service implements bismar.stock.v1.StockService.

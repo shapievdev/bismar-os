@@ -134,6 +134,10 @@ dbt-build: check-env ## dbt build по обоим targets (clickhouse, trino)
 #######################################################################
 # smoke
 #######################################################################
+.PHONY: bench-ledger
+bench-ledger: check-env ## Бенчмарк журнала движений: Postgres против YDB
+	$(ROOT)/scripts/bench-ledger.sh
+
 .PHONY: smoke-core smoke-stream smoke-lake smoke-ydb smoke-mpp smoke-ai smoke-governance smoke-k8s smoke-all
 smoke-core: check-env ## Smoke-тест этапа 1
 	$(ROOT)/scripts/smoke/core.sh
