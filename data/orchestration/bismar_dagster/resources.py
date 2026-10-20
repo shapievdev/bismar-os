@@ -123,10 +123,7 @@ class PostgresResource(ConfigurableResource):
     database: str = os.getenv("POSTGRES_DB", "bismar")
 
     def dsn(self) -> str:
-        return (
-            f"postgresql://{self.user}:{self.password}"
-            f"@{self.host}:{self.port}/{self.database}"
-        )
+        return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
 
 
 class SparkSubmitResource(ConfigurableResource):

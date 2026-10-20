@@ -51,3 +51,19 @@ export function primaryRole(roles: string[] | undefined): Role {
   }
   return ROLE.SALES_MANAGER;
 }
+
+/**
+ * Кто может решать по предложениям агента — тот же набор, что
+ * в ai-directors-svc (decideRoles). Уже умышленно, чем право задать
+ * вопрос: смысл человеческого контроля исчезает, если одобрить может
+ * любой, кто может спросить.
+ */
+export function canDecideProposals(roles: string[] | undefined): boolean {
+  return hasAnyRole(roles, [
+    ROLE.CEO,
+    ROLE.COMMERCIAL_DIRECTOR,
+    ROLE.FINANCE_DIRECTOR,
+    ROLE.LOGISTICS_DIRECTOR,
+    ROLE.ADMIN,
+  ]);
+}

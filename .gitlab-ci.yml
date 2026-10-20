@@ -89,7 +89,7 @@ lint:python:
   stage: lint
   image: $PYTHON_IMAGE
   before_script:
-    - pip install --quiet ruff==0.15.1
+    - pip install --quiet ruff==0.17.1
   script:
     - ruff check ml data/orchestration scripts
     - ruff format --check ml data/orchestration scripts

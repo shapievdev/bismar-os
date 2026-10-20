@@ -225,9 +225,7 @@ def orders_without_workflow_sensor(context: SensorEvaluationContext) -> SkipReas
         "Проверьте Temporal UI и логи orders-svc.",
         count,
     )
-    return SkipReason(
-        f"обнаружено {count} застрявших заказов — требуется вмешательство человека"
-    )
+    return SkipReason(f"обнаружено {count} застрявших заказов — требуется вмешательство человека")
 
 
 def today_utc() -> dt.date:

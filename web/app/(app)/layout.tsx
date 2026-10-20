@@ -35,6 +35,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <Link href="/dashboard">Сводка</Link>
           <Link href="/orders">Заказы</Link>
           <Link href="/chat">AI-директор</Link>
+          <Link href="/proposals">Предложения</Link>
         </nav>
 
         <div className="user-box">

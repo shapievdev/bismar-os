@@ -79,3 +79,77 @@ export async function askDirector(
     };
   }
 }
+
+export interface Proposal {
+  proposalId: string;
+  director: string;
+  actionType: string;
+  title: string;
+  rationale: string;
+  payloadJson?: string;
+  status: string;
+  workflowId?: string;
+  createdAt?: string;
+}
+
+export interface ProposalsResult extends ActionResult {
+  proposals: Proposal[];
+}
+
+/**
+ * Предложения, ожидающие решения человека.
+ *
+ * Отдельный список, а не только карточка в чате: предложение создаётся
+ * в одном разговоре, а решать его может другой человек в другое время —
+ * иначе одобрение зависело бы от того, не закрыл ли автор вкладку.
+ */
+export async function listProposals(status = 'PROPOSAL_STATUS_AWAITING_APPROVAL'): Promise<ProposalsResult> {
+  try {
+    const res = await connectRpc<unknown, { proposals?: Proposal[] }>(
+      '/bismar.ai.v1.AiDirectorService/ListProposals',
+      { status, limit: 50 },
+    );
+    return { ok: true, message: 'ok', proposals: res.proposals ?? [] };
+  } catch (e) {
+    const detail = e instanceof ApiError ? e.message : String(e);
+    return {
+      ok: false,
+      message:
+        `Список предложений недоступен: ${detail}. ` +
+        'Профиль ai не поднят? Выполните make up-ai.',
+      proposals: [],
+    };
+  }
+}
+
+/**
+ * Решение по предложению агента.
+ *
+ * Как и с заказами, действие не меняет данные напрямую: оно отправляет
+ * сигнал в Temporal-workflow, который ждёт решения. Выполнение
+ * одобренного действия — его работа, и поэтому оно переживает перезапуск
+ * сервиса.
+ */
+export async function decideProposal(
+  proposalId: string,
+  approved: boolean,
+  comment: string,
+): Promise<ActionResult> {
+  try {
+    await connectRpc('/bismar.ai.v1.AiDirectorService/DecideProposal', {
+      proposalId,
+      approved,
+      comment,
+    });
+    revalidatePath('/proposals');
+    return {
+      ok: true,
+      message: approved
+        ? 'Предложение одобрено, workflow выполнит действие'
+        : 'Предложение отклонено, действие не выполнено',
+    };
+  } catch (e) {
+    const detail = e instanceof ApiError ? e.message : String(e);
+    return { ok: false, message: `Не удалось отправить решение: ${detail}` };
+  }
+}

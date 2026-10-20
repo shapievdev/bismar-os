@@ -109,6 +109,7 @@ rebuild-citus: check-env ## Пересобрать образ Citus (после 
 # данные
 #######################################################################
 .PHONY: migrate seed seed-glitchtip load index-knowledge break-data dbt-build
+.PHONY: feast-materialize train-forecast schedule-resume schedule-pause daily-summary
 migrate: check-env ## Накатить миграции goose на Citus
 	$(ROOT)/scripts/migrate.sh up
 
@@ -124,6 +125,27 @@ load: check-env ## Генератор заказов: make load LOADGEN_RPS=10 L
 
 index-knowledge: check-env ## Проиндексировать docs/knowledge в Qdrant
 	$(COMPOSE) run --rm knowledge-indexer
+
+feast-materialize: check-env ## Материализовать признаки из gold-слоя в online store (нужен профиль lake)
+	$(COMPOSE) run --rm feast-materialize
+
+train-forecast: check-env ## Обучить модель прогноза спроса и зарегистрировать её в MLflow
+	$(COMPOSE) run --rm forecast-train
+
+schedule-resume: check-env ## Включить расписание утренней сводки директоров
+	$(COMPOSE) run --rm --entrypoint temporal temporal-schedules \
+	  --address $${TEMPORAL_ADDRESS:-temporal:7233} --namespace $${TEMPORAL_NAMESPACE:-bismar} \
+	  schedule unpause --schedule-id daily-director-summary --reason "включено вручную"
+
+schedule-pause: check-env ## Остановить расписание утренней сводки
+	$(COMPOSE) run --rm --entrypoint temporal temporal-schedules \
+	  --address $${TEMPORAL_ADDRESS:-temporal:7233} --namespace $${TEMPORAL_NAMESPACE:-bismar} \
+	  schedule pause --schedule-id daily-director-summary --reason "остановлено вручную"
+
+daily-summary: check-env ## Сформировать сводки директоров прямо сейчас (не дожидаясь расписания)
+	$(COMPOSE) run --rm --entrypoint temporal temporal-schedules \
+	  --address $${TEMPORAL_ADDRESS:-temporal:7233} --namespace $${TEMPORAL_NAMESPACE:-bismar} \
+	  schedule trigger --schedule-id daily-director-summary
 
 break-data: check-env ## Испортить данные, чтобы проверить срабатывание dbt tests и алертов качества
 	$(ROOT)/scripts/break-data.sh

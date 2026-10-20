@@ -10,7 +10,6 @@ dbt в ассет автоматически, и граф зависимосте
 from __future__ import annotations
 
 import datetime as dt
-import json
 from pathlib import Path
 
 import psycopg
@@ -35,9 +34,11 @@ from .resources import (
 )
 
 DBT_PROJECT_DIR = Path(__file__).resolve().parents[2] / "dbt"
-DBT_MANIFEST = Path(
-    __import__("os").getenv("DBT_PROJECT_DIR", str(DBT_PROJECT_DIR))
-) / "target" / "manifest.json"
+DBT_MANIFEST = (
+    Path(__import__("os").getenv("DBT_PROJECT_DIR", str(DBT_PROJECT_DIR)))
+    / "target"
+    / "manifest.json"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -107,9 +108,7 @@ def iceberg_maintenance(context: AssetExecutionContext, spark: SparkSubmitResour
     # иначе результат обслуживания виден только в логах, а в UI
     # Dagster остаётся «ассет материализован» без содержания.
     report_lines = [
-        line.strip()
-        for line in output.splitlines()
-        if line.startswith("  ") and "файлов" in line
+        line.strip() for line in output.splitlines() if line.startswith("  ") and "файлов" in line
     ]
 
     return Output(
@@ -327,9 +326,7 @@ def check_monthly_matches_daily(
 ) -> AssetCheckResult:
     # ClickHouse держит 90 дней; сравниваем только последний полный месяц,
     # который точно есть в обоих.
-    month_start = (
-        dt.date.today().replace(day=1) - dt.timedelta(days=1)
-    ).replace(day=1)
+    month_start = (dt.date.today().replace(day=1) - dt.timedelta(days=1)).replace(day=1)
     month_end = dt.date.today().replace(day=1)
 
     ch_value = clickhouse.query_scalar(
@@ -337,13 +334,13 @@ def check_monthly_matches_daily(
         SELECT sum(revenue_minor) FROM marts.fct_sales_daily
         WHERE order_date >= toDate('{month_start}')
           AND order_date <  toDate('{month_end}')
-        """
+        """  # noqa: S608 — границы месяца посчитаны здесь же, ввода нет
     )
     trino_value = trino.query_scalar(
         f"""
         SELECT sum(revenue_minor) FROM iceberg.gold.gld_sales_monthly
         WHERE period_month = timestamp '{month_start} 00:00:00'
-        """
+        """  # noqa: S608 — границы месяца посчитаны здесь же, ввода нет
     )
 
     ch_int = int(ch_value or 0)
@@ -406,7 +403,7 @@ def check_bronze_file_count(trino: TrinoResource) -> AssetCheckResult:
             metadata={"статус": f"bronze недоступна: {exc}"},
         )
 
-    files, avg_size = (rows[0] if rows else (0, 0))
+    files, avg_size = rows[0] if rows else (0, 0)
     files = int(files or 0)
     avg_size = float(avg_size or 0)
 

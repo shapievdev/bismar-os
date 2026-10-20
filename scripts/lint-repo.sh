@@ -50,7 +50,11 @@ conf_hits=$(grep -rniE '(password|secret|token|api[_-]?key)[[:space:]]*[:=][[:sp
   | grep -vE '__[A-Z_]+__' \
   | grep -vE '\$\{[A-Za-z_]+\}' \
   | grep -vE '(env\.|process\.env|secretKeyRef|_FILE|#|//|--)' \
-  | grep -vE '\.md:' || true)
+  | grep -vE '\.md:' \
+  `# not-needed — соглашение LiteLLM для бэкендов без авторизации` \
+  `# (vLLM и заглушка). Клиентская библиотека требует непустой ключ,` \
+  `# но проверять его некому. Исключение узкое: только это значение.` \
+  | grep -vE 'api_key:[[:space:]]*"not-needed"' || true)
 if [[ -n "$conf_hits" ]]; then
   say "✗ похоже на секрет в конфиге compose (значение должно приходить из .env):"
   say "$conf_hits"

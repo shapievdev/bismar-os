@@ -62,16 +62,35 @@ PRODUCT_WORDS = {
 }
 
 MANAGER_NAMES = [
-    "Смирнов Алексей", "Кузнецова Ольга", "Попов Дмитрий", "Волкова Ирина",
-    "Соколов Михаил", "Новикова Татьяна", "Морозов Андрей", "Лебедева Светлана",
-    "Козлов Сергей", "Павлова Наталья",
+    "Смирнов Алексей",
+    "Кузнецова Ольга",
+    "Попов Дмитрий",
+    "Волкова Ирина",
+    "Соколов Михаил",
+    "Новикова Татьяна",
+    "Морозов Андрей",
+    "Лебедева Светлана",
+    "Козлов Сергей",
+    "Павлова Наталья",
 ]
 
 COMPANY_FORMS = ["ООО", "АО", "ИП", "ПАО"]
 COMPANY_WORDS = [
-    "СтройМонтаж", "ТехноСервис", "ПромСнаб", "МастерГрупп", "ИнструментТорг",
-    "РемСтрой", "ГлавТехника", "СпецКомплект", "УралДеталь", "СибирьСнаб",
-    "ВолгаПром", "СеверТех", "ЮгМонтаж", "ЦентрИнструмент", "АльфаСтрой",
+    "СтройМонтаж",
+    "ТехноСервис",
+    "ПромСнаб",
+    "МастерГрупп",
+    "ИнструментТорг",
+    "РемСтрой",
+    "ГлавТехника",
+    "СпецКомплект",
+    "УралДеталь",
+    "СибирьСнаб",
+    "ВолгаПром",
+    "СеверТех",
+    "ЮгМонтаж",
+    "ЦентрИнструмент",
+    "АльфаСтрой",
 ]
 
 
@@ -238,10 +257,7 @@ def main() -> int:
                 """INSERT INTO products
                        (sku, name, category, price_minor, cost_minor, unit)
                    VALUES (%s, %s, %s, %s, %s, %s)""",
-                [
-                    (p.sku, p.name, p.category, p.price_minor, p.cost_minor, "шт")
-                    for p in products
-                ],
+                [(p.sku, p.name, p.category, p.price_minor, p.cost_minor, "шт") for p in products],
             )
 
         log(f"клиенты: {len(customers)}")
@@ -294,7 +310,7 @@ def main() -> int:
                 created = dt.datetime.combine(
                     day,
                     dt.time(hour=rng.randint(8, 19), minute=rng.randint(0, 59)),
-                    tzinfo=dt.timezone.utc,
+                    tzinfo=dt.UTC,
                 )
 
                 n_lines = rng.randint(1, 8)
@@ -306,20 +322,38 @@ def main() -> int:
                     price = apply_discount(product.price_minor, customer.discount_bp)
                     total += price * qty
                     lines.append(
-                        (order_id, customer.customer_id, line_no, product.sku,
-                         qty, price, product.cost_minor)
+                        (
+                            order_id,
+                            customer.customer_id,
+                            line_no,
+                            product.sku,
+                            qty,
+                            price,
+                            product.cost_minor,
+                        )
                     )
 
                 # Исторические заказы почти все закрыты; небольшая доля
                 # отменённых нужна, чтобы фильтр по статусам в витрине
                 # что-то реально отфильтровывал.
-                status = "CANCELLED" if rng.random() < 0.04 else (
-                    "SHIPPED" if day < today - dt.timedelta(days=7) else "CONFIRMED"
+                status = (
+                    "CANCELLED"
+                    if rng.random() < 0.04
+                    else ("SHIPPED" if day < today - dt.timedelta(days=7) else "CONFIRMED")
                 )
 
                 order_batch.append(
-                    (order_id, customer.customer_id, customer.manager_id,
-                     customer.region, warehouse, status, total, created, created)
+                    (
+                        order_id,
+                        customer.customer_id,
+                        customer.manager_id,
+                        customer.region,
+                        warehouse,
+                        status,
+                        total,
+                        created,
+                        created,
+                    )
                 )
                 item_batch.append(lines)
                 orders_written += 1
@@ -357,8 +391,7 @@ def main() -> int:
                 for category, _, _ in CATEGORIES:
                     base = 400_000 * seasonality(month)
                     plan_rows.append(
-                        (month, region, category, manager_id,
-                         int(base * rng.uniform(0.8, 1.2)))
+                        (month, region, category, manager_id, int(base * rng.uniform(0.8, 1.2)))
                     )
             month = (month + dt.timedelta(days=32)).replace(day=1)
 

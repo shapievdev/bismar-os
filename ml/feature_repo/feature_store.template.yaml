@@ -1,0 +1,46 @@
+# Feast feature store.
+#
+# Offline store — Trino over the Iceberg gold layer, online store —
+# Valkey. The point of this split: training reads the same SQL tables dbt
+# built and tested, and serving reads the last materialised row with
+# millisecond latency. Both come from one definition in features.py, so a
+# feature cannot mean one thing in training and another in production.
+#
+# This is a TEMPLATE, rendered by scripts/feast-render.sh at container
+# start. Feast does substitute ${VAR} in feature_store.yaml itself, but
+# relying on that would put the Valkey password one library change away
+# from a file; rendering explicitly is the same approach the SeaweedFS
+# and Keycloak configs use here, and the rendered file never enters git.
+project: bismar
+provider: local
+
+registry:
+    # Реестр в файле на общем volume. SQL-реестр был бы ближе к прод-режиму,
+    # но потребовал бы отдельной БД ради одного окружения; путь вынесен
+    # в переменную, поэтому замена на registry_type: sql — одна правка.
+    path: ${FEAST_REGISTRY_PATH}
+    cache_ttl_seconds: 60
+
+offline_store:
+    type: trino
+    host: ${TRINO_HOST}
+    port: ${TRINO_PORT}
+    catalog: ${TRINO_CATALOG}
+    user: ${TRINO_USER}
+    http_scheme: http
+    # Материализация пишет промежуточные таблицы, поэтому ей нужна схема
+    # с правом на запись — не gold, где лежат проверенные контрактами
+    # витрины.
+    dataset: ${FEAST_TRINO_DATASET}
+
+online_store:
+    type: redis
+    # Valkey говорит на протоколе Redis, поэтому используется redis-драйвер
+    # Feast. База 3: 0 — кэш каталога, 1 — Cube, 2 — история диалогов
+    # агента, 3 — online store признаков.
+    connection_string: ${VALKEY_HOST}:${VALKEY_PORT},db=3,password=${VALKEY_PASSWORD}
+
+entity_key_serialization_version: 3
+
+flags:
+    alpha_features: false

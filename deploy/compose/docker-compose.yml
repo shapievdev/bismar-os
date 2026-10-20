@@ -43,6 +43,7 @@ networks:
 
 volumes:
   keycloak-import:
+  llm-models:
   flink-jars:
   flink-gradle-cache:
   citus-coordinator-data:
@@ -65,6 +66,7 @@ volumes:
   ydb-data:
   cloudberry-data:
   dagster-home:
+  feast-registry:
 
 services:
 
@@ -93,7 +95,7 @@ services:
       SERVICE_DATABASES: >-
         ${TEMPORAL_DB} ${TEMPORAL_VISIBILITY_DB} ${GLITCHTIP_DB}
         ${LAKEKEEPER_DB} ${MLFLOW_DB} ${OPENMETADATA_DB} ${KEYCLOAK_DB}
-        ${DAGSTER_DB}
+        ${DAGSTER_DB} ${LITELLM_DB}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
       - "${PG_HOST_PORT}:5432"
@@ -659,6 +661,28 @@ services:
       TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE}
       TEMPORAL_RETENTION: 72h
     entrypoint: ["/bin/sh", "/scripts/temporal-namespace.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Расписание утренней сводки ИИ-директоров. Создаётся на паузе:
+  # агентный цикл по таймеру тратил бы токены без запроса.
+  temporal-schedules:
+    image: temporalio/admin-tools:${TEMPORAL_VERSION}
+    profiles: [ai]
+    depends_on:
+      temporal-namespace:
+        condition: service_completed_successfully
+    environment:
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS}
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE}
+      AI_TASK_QUEUE: ${AI_TASK_QUEUE}
+      DAILY_SUMMARY_CRON: ${DAILY_SUMMARY_CRON}
+      DAILY_SUMMARY_TZ: ${DAILY_SUMMARY_TZ}
+    entrypoint: ["/bin/sh", "/scripts/temporal-schedules.sh"]
     volumes:
       - ./scripts:/scripts:ro
     restart: "no"
@@ -1678,6 +1702,445 @@ services:
       retries: 40
       start_period: 120s
     mem_limit: 4g
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # ai · LLM-шлюз, Qdrant, MLflow, Feast, прогноз спроса, AI-директора
+  #####################################################################
+  # Детерминированная заглушка LLM. Эмбеддинги в ней НАСТОЯЩИЕ (CPU,
+  # multilingual-e5-small), tool calling настоящий, шаблонны только
+  # формулировки текста. Подробности — ml/llm_stub/app.py и README.
+  llm-stub:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/llm-stub/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/llm-stub:1
+    profiles: [ai]
+    restart: unless-stopped
+    environment:
+      EMBED_CPU_MODEL: ${EMBED_CPU_MODEL}
+      EMBED_DIM: ${EMBED_DIM}
+      LOG_LEVEL: ${LOG_LEVEL}
+      # Кеш моделей HuggingFace в томе: иначе модель на 120 МБ
+      # скачивается заново при каждом пересоздании контейнера.
+      HF_HOME: /models
+      # Без сети модель берётся только из кеша. Первый запуск требует
+      # доступа к huggingface.co — об этом сказано в README.
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    ports:
+      - "${LLM_STUB_HOST_PORT}:8000"
+    volumes:
+      - llm-models:/models
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1536m
+    logging: *default-logging
+    networks: [bismar]
+
+  litellm:
+    image: litellm/litellm:${LITELLM_VERSION}
+    profiles: [ai]
+    restart: unless-stopped
+    depends_on:
+      llm-stub:
+        condition: service_healthy
+      citus-coordinator:
+        condition: service_healthy
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+      LITELLM_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${LITELLM_DB}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${LITELLM_DB}
+      VLLM_CHAT_MODEL: ${VLLM_CHAT_MODEL}
+      VLLM_EMBED_MODEL: ${VLLM_EMBED_MODEL}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_API_BASE: ${OPENAI_API_BASE}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL}
+      OPENAI_EMBED_MODEL: ${OPENAI_EMBED_MODEL}
+      STORE_MODEL_IN_DB: "False"
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "1"]
+    ports:
+      - "${LITELLM_HOST_PORT}:4000"
+    volumes:
+      - ./conf/litellm/config.yaml:/app/config.yaml:ro
+    healthcheck:
+      # /health/liveliness отвечает без обращения к бэкендам моделей:
+      # /health проверяет все модели и на отсутствующем vLLM возвращает
+      # ошибку, из-за которой сервис считался бы нездоровым.
+      test: ["CMD", "curl", "-fsS", "http://localhost:4000/health/liveliness"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 768m
+    logging: *default-logging
+    networks: [bismar]
+
+  qdrant:
+    image: qdrant/qdrant:${QDRANT_VERSION}
+    profiles: [ai]
+    restart: unless-stopped
+    environment:
+      QDRANT__SERVICE__HTTP_PORT: "6333"
+      QDRANT__SERVICE__GRPC_PORT: "6334"
+      QDRANT__LOG_LEVEL: WARN
+      # Телеметрия отключена: окружение может работать в закрытом контуре.
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports:
+      - "${QDRANT_HOST_PORT}:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/6333 && echo -e 'GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [bismar]
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:${MLFLOW_VERSION}
+    profiles: [ai]
+    restart: unless-stopped
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+      seaweedfs-init:
+        condition: service_completed_successfully
+    environment:
+      # Артефакты в S3, метаданные в PostgreSQL. Файловый backend store
+      # не годится: при пересоздании контейнера история экспериментов
+      # исчезла бы, а она и есть ответ на вопрос «на чём обучена модель
+      # в проде».
+      MLFLOW_BACKEND_STORE_URI: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${MLFLOW_DB}
+      MLFLOW_DEFAULT_ARTIFACT_ROOT: s3://${S3_BUCKET_MLFLOW}/artifacts
+      MLFLOW_S3_ENDPOINT_URL: ${S3_ENDPOINT}
+      # SeaweedFS не поддерживает virtual-hosted-style адресацию.
+      MLFLOW_S3_IGNORE_TLS: "true"
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${S3_REGION}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        pip install --quiet psycopg2-binary boto3 >/dev/null 2>&1
+        exec mlflow server \
+          --host 0.0.0.0 --port 5000 \
+          --backend-store-uri "$$MLFLOW_BACKEND_STORE_URI" \
+          --default-artifact-root "$$MLFLOW_DEFAULT_ARTIFACT_ROOT" \
+          --serve-artifacts
+    ports:
+      - "${MLFLOW_HOST_PORT}:5000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:5000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    mem_limit: 768m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Индексация базы знаний в Qdrant. Одноразовый, запускается
+  # через make index-knowledge и при make up-ai.
+  knowledge-indexer:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/python-ml/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/python-ml:1
+    profiles: [tools]
+    restart: "no"
+    environment:
+      KNOWLEDGE_DIR: /knowledge
+      QDRANT_URL: ${QDRANT_URL}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION}
+      EMBED_DIM: ${EMBED_DIM}
+      LITELLM_URL: ${LITELLM_URL}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      EMBED_MODEL_ALIAS: bismar-embed
+    command: ["python", "/app/ml/indexer/index_knowledge.py"]
+    volumes:
+      - ../../docs/knowledge:/knowledge:ro
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [bismar]
+
+  demand-forecast:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/python-ml/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/python-ml:1
+    profiles: [ai]
+    restart: unless-stopped
+    depends_on:
+      mlflow:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
+      MLFLOW_S3_ENDPOINT_URL: ${S3_ENDPOINT}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      FEAST_REPO_PATH: /app/feature_repo
+      FEAST_REGISTRY_PATH: /feast-registry/registry.db
+      FEAST_TRINO_DATASET: ${FEAST_TRINO_DATASET}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+      TRINO_CATALOG: iceberg
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+      MODEL_NAME: demand_forecast
+      MODEL_ALIAS: ${MODEL_ALIAS}
+      FORECAST_HORIZON_DAYS: ${FORECAST_HORIZON_DAYS}
+    # feature_store.yaml собирается из шаблона при старте: в нём пароль
+    # Valkey, поэтому готового файла в git нет.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /app/scripts/feast-render.sh
+        exec uvicorn ml.demand_forecast.serve:app --host 0.0.0.0 --port 8000
+    ports:
+      - "${DEMAND_FORECAST_HOST_PORT}:8000"
+    volumes:
+      - ../../ml/feature_repo:/app/feature_repo
+      # Реестр Feast на именованном томе: он общий для сервинга,
+      # материализации и обучения, а на bind-mount из репозитория
+      # он бы оказался в git.
+      - feast-registry:/feast-registry
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    mem_limit: 768m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Материализация признаков в online store. Запускается через
+  # make feast-materialize после сборки gold-слоя: без неё /predict
+  # честно отвечает «по артикулу нет признаков».
+  feast-materialize:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/python-ml/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/python-ml:1
+    profiles: [tools]
+    restart: "no"
+    environment:
+      FEAST_REPO_PATH: /app/feature_repo
+      FEAST_REGISTRY_PATH: /feast-registry/registry.db
+      FEAST_TRINO_DATASET: ${FEAST_TRINO_DATASET}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+      TRINO_CATALOG: iceberg
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+    command: ["/app/scripts/feast-materialize.sh"]
+    volumes:
+      - ../../ml/feature_repo:/app/feature_repo
+      - feast-registry:/feast-registry
+    mem_limit: 768m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Обучение модели прогноза спроса. Одноразовый: make train-forecast.
+  # Новая версия получает алиас production только если обошла
+  # развёрнутую по MAE — реестр должен отвечать на вопрос «что
+  # развёрнуто», а не «что пробовали».
+  forecast-train:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/python-ml/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/python-ml:1
+    profiles: [tools]
+    restart: "no"
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
+      MLFLOW_S3_ENDPOINT_URL: ${S3_ENDPOINT}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: ${S3_REGION}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+      TRINO_CATALOG: iceberg
+      TRINO_SCHEMA: gold
+      MODEL_NAME: demand_forecast
+      MODEL_ALIAS: ${MODEL_ALIAS}
+      FORECAST_HORIZON_DAYS: ${FORECAST_HORIZON_DAYS}
+    command: ["python", "/app/ml/demand_forecast/train.py"]
+    mem_limit: 1536m
+    logging: *default-logging
+    networks: [bismar]
+
+  ai-directors-svc:
+    <<: *go-service
+    profiles: [ai]
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/go-service/Dockerfile
+      args:
+        GO_VERSION: ${GO_VERSION}
+        SERVICE: ai-directors-svc
+    image: bismar/ai-directors-svc:1
+    depends_on:
+      litellm:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      cube:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      demand-forecast:
+        condition: service_healthy
+      temporal-namespace:
+        condition: service_completed_successfully
+    environment:
+      <<: *otel-env
+      SERVICE_NAME: ai-directors-svc
+      HTTP_ADDR: ":9014"
+      LLM_BASE_URL: ${LITELLM_URL}
+      LLM_API_KEY: ${LITELLM_MASTER_KEY}
+      LLM_CHAT_MODEL: bismar-chat
+      LLM_EMBED_MODEL: bismar-embed
+      LLM_BACKEND_MODE: ${LLM_BACKEND_MODE}
+      QDRANT_URL: ${QDRANT_URL}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION}
+      CUBE_API_URL: http://cube:4000
+      DEMAND_FORECAST_URL: http://demand-forecast:8000
+      TEMPORAL_ADDRESS: ${TEMPORAL_ADDRESS}
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE}
+      # Отдельная очередь, не bismar-orders: воркер одобрений и воркер
+      # заказов живут независимо.
+      AI_TASK_QUEUE: ${AI_TASK_QUEUE}
+      VALKEY_HOST: valkey
+      VALKEY_PORT: "6379"
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
+      VALKEY_DB: "2"
+      CONVERSATION_TTL: ${CONVERSATION_TTL}
+      KEYCLOAK_URL: ${KEYCLOAK_URL}
+      KEYCLOAK_URL_HOST: ${KEYCLOAK_URL_HOST}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      # Сервисные учётки директоров: у каждого своя роль, поэтому
+      # агент физически не видит больше, чем его директор.
+      KC_CLIENT_SECRET_AI_DIRECTORS: ${KC_CLIENT_SECRET_AI_DIRECTORS}
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD}
+      PG_COORDINATOR_HOST: citus-coordinator
+      PG_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      AGENT_MAX_ITERATIONS: ${AGENT_MAX_ITERATIONS}
+    healthcheck:
+      test: ["CMD", "/app/healthcheck", "-url", "http://localhost:9014/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 320m
+
+  #####################################################################
+  # gpu · vLLM (нужен NVIDIA GPU)
+  #####################################################################
+  vllm-chat:
+    image: vllm/vllm-openai:${VLLM_VERSION}
+    profiles: [gpu]
+    restart: unless-stopped
+    environment:
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN}
+      VLLM_LOGGING_LEVEL: WARNING
+    command:
+      - --model
+      - ${VLLM_CHAT_MODEL}
+      - --served-model-name
+      - ${VLLM_CHAT_MODEL}
+      - --gpu-memory-utilization
+      - ${VLLM_GPU_MEMORY_UTILIZATION}
+      - --max-model-len
+      - ${VLLM_MAX_MODEL_LEN}
+      # Tool calling обязателен: без него агентный цикл не работает,
+      # и профиль gpu давал бы меньше, чем заглушка.
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - hermes
+    ports:
+      - "${VLLM_HOST_PORT}:8000"
+    volumes:
+      - llm-models:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 30
+      # Загрузка модели на 14B занимает минуты, иногда с докачкой весов.
+      start_period: 600s
+    logging: *default-logging
+    networks: [bismar]
+
+  vllm-embed:
+    image: vllm/vllm-openai:${VLLM_VERSION}
+    profiles: [gpu]
+    restart: unless-stopped
+    environment:
+      HUGGING_FACE_HUB_TOKEN: ${HUGGING_FACE_HUB_TOKEN}
+      VLLM_LOGGING_LEVEL: WARNING
+    command:
+      - --model
+      - ${VLLM_EMBED_MODEL}
+      - --served-model-name
+      - ${VLLM_EMBED_MODEL}
+      - --task
+      - embed
+      # Модель эмбеддингов делит GPU с чатовой, поэтому доля памяти
+      # небольшая: multilingual-e5-large это ~1,2 ГБ весов.
+      - --gpu-memory-utilization
+      - "0.08"
+    volumes:
+      - llm-models:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 30
+      start_period: 300s
     logging: *default-logging
     networks: [bismar]
 

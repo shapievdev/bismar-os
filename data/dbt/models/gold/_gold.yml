@@ -118,3 +118,110 @@ models:
         description: >
           false, если индекс посчитан по одному году — это не сезонность,
           а одно наблюдение.
+
+  - name: gld_sku_features_daily
+    description: >
+      Признаки по артикулу на каждый день с продажами. Offline store
+      для Feast: обучение берёт значения на дату заказа, инференс —
+      последнее значение из Valkey. Один источник на обучение и
+      сервинг, иначе признаки расходятся молча.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [sku, feature_date]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "qty_sold_30d >= qty_sold_7d"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "qty_sold_7d >= qty_sold_1d"
+    columns:
+      - name: sku
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: feature_date
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: qty_sold_1d
+        data_type: bigint
+      - name: qty_sold_7d
+        data_type: bigint
+      - name: qty_sold_30d
+        data_type: bigint
+      - name: revenue_30d_minor
+        data_type: bigint
+      - name: orders_30d
+        data_type: bigint
+      - name: days_with_sales_30d
+        data_type: bigint
+      - name: avg_daily_qty_30d
+        data_type: double
+      - name: avg_daily_qty_7d
+        data_type: double
+      - name: sales_day_share_30d
+        data_type: double
+        description: >
+          Доля дней с продажами за 30 дней: отличает ровный спрос
+          от разового крупного заказа с тем же объёмом.
+      - name: event_timestamp
+        data_type: timestamp(6)
+        constraints:
+          - type: not_null
+        description: >
+          Конец дня признака. Начало дня подмешивало бы в заказ
+          утра того же дня цифры, которые к этому моменту не были
+          известны.
+
+  - name: gld_customer_features_daily
+    description: >
+      Признаки по клиенту на каждый день с заказами: частота заказов
+      и средний чек. Потребители — модель прогноза и ИИ-директора.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, feature_date]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "orders_365d >= orders_30d"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "orders_30d >= orders_7d"
+    columns:
+      - name: customer_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: feature_date
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: orders_7d
+        data_type: bigint
+      - name: orders_30d
+        data_type: bigint
+      - name: orders_365d
+        data_type: bigint
+      - name: revenue_7d_minor
+        data_type: bigint
+      - name: revenue_30d_minor
+        data_type: bigint
+      - name: average_order_value_minor
+        data_type: double
+      - name: order_interval_days_365d
+        data_type: double
+        description: null у клиента с единственным заказом за год.
+      - name: days_since_previous_order
+        data_type: bigint
+        description: null у первого заказа клиента.
+      - name: event_timestamp
+        data_type: timestamp(6)
+        constraints:
+          - type: not_null

@@ -466,8 +466,10 @@
   сейчас в инференсе, на каких данных обучена и какие метрики показала.
 - **Где:** backend store — PostgreSQL, артефакты — S3 (`bismar-mlflow`),
   обучение — `ml/demand_forecast/train.py`.
-- **Проверить:** http://localhost:5001 → Models → `demand_forecast` должен быть
-  в стадии `Production`.
+- **Проверить:** http://localhost:5001 → Models → `demand_forecast`, алиас
+  `production`. Алиасы, а не устаревшие stages: алиас получает только версия,
+  обошедшая развёрнутую по MAE (`train.py`), поэтому реестр отвечает на вопрос
+  «что развёрнуто», а не «что пробовали».
 
 ### Feast
 
@@ -476,11 +478,16 @@
   считают другими. Feast убирает этот класс ошибок: offline store (Trino/Iceberg)
   и online store (Valkey) наполняются из одних определений.
 - **Где:** `ml/feature_repo/`: сущности `sku` и `customer`; признаки — продажи за 7 и 30
-  дней, частота заказов, средний чек. `feast materialize` — ассет Dagster.
+  дней, частота заказов, средний чек. Сами признаки считает dbt в gold-слое
+  (`gld_sku_features_daily`, `gld_customer_features_daily`) и покрывает там
+  контрактами и тестами — Feast их не пересчитывает, а доставляет.
+- **`feature_store.yaml` собирается из шаблона** при старте контейнера
+  (`scripts/feast-render.sh`): в нём пароль Valkey, поэтому готового файла
+  в git нет.
 - **Проверить:**
   ```bash
-  docker compose run --rm feast feast feature-views list
-  docker compose run --rm feast python -c "..."   # см. ml/feature_repo/README.md
+  make feast-materialize          # feast apply + materialize-incremental
+  curl -s localhost:8300/ready    # сервинг видит online store и модель
   ```
 
 ### demand_forecast
@@ -488,10 +495,15 @@
 - **Что:** baseline-модель прогноза спроса + FastAPI-инференс.
 - **Где:** `ml/demand_forecast/` — `train.py` (история из Iceberg через Trino,
   логирование в MLflow), `serve.py` (FastAPI, признаки из Feast online store).
+- **Порядок запуска:** `make dbt-build` (gold-слой) → `make feast-materialize`
+  (признаки в Valkey) → `make train-forecast` (обучение и регистрация).
+  Без признаков `/predict` отвечает 404 с объяснением, а не нулём: прогноз
+  «спроса нет» по неизвестному артикулу — ровно та ошибка, которая выглядит
+  как ответ.
 - **Проверить:** http://localhost:8300/docs, затем
   ```bash
-  curl -s -X POST localhost:8300/forecast -H 'content-type: application/json' \
-    -d '{"sku":"SKU-000123","horizon_days":14}' | jq
+  curl -s -X POST localhost:8300/predict -H 'content-type: application/json' \
+    -d '{"sku":"SKU-000001","horizon_days":14}' | jq
   ```
 
 ### ai-directors-svc
@@ -508,8 +520,16 @@
   | Финансовый | маржа, себестоимость, дебиторка | `query_metrics`, `search_knowledge`, `propose_action` | `svc-finance-director` |
   | Логистики | остатки, оборачиваемость, аномалии | `query_metrics`, `search_knowledge`, `forecast_demand`, `propose_action` | `svc-logistics-director` |
 
-- **Ограничение:** `propose_action` не выполняет действие, а создаёт Temporal workflow
-  в состоянии ожидания сигнала. Карточка «Одобрить / Отклонить» появляется в web.
+- **Ограничение:** `propose_action` не выполняет действие, а создаёт строку
+  в `agent_proposals` и Temporal workflow `AgentProposal`, который ждёт сигнала
+  до трёх суток. Решение принимается на странице «Предложения» в web
+  (`/proposals`) или через `DecideProposal`. Выполняет одобренное действие тот же
+  workflow — поэтому решение переживает перезапуск сервиса, а след остаётся
+  в `agent_action_log`.
+- **Утренняя сводка:** workflow `DailyDirectorSummary` и Temporal Schedule
+  `daily-director-summary`, созданный **на паузе**. Включается `make schedule-resume`,
+  разовый прогон — `make daily-summary`. Расписание, запускающее агентный цикл
+  само, тратило бы токены без запроса.
 - **Телеметрия:** каждый вызов LLM и каждый вызов инструмента — отдельный span
   с атрибутами `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.request.model`.
 - **Проверить:** `make smoke-ai`

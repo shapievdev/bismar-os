@@ -76,6 +76,23 @@ make k8s-up    && make smoke-k8s             # kind + Argo CD + Istio + Vault
 make smoke-all                               # сквозной сценарий из ТЗ целиком
 ```
 
+Прогноз спроса требует gold-слоя, поэтому идёт после `lake`:
+
+```bash
+make dbt-build          # собрать витрины, включая gold.gld_*_features_daily
+make feast-materialize  # перенести признаки в online store (Valkey)
+make train-forecast     # обучить модель и зарегистрировать её в MLflow
+```
+
+Утренняя сводка директоров создаётся как Temporal Schedule **на паузе** —
+агентный цикл по таймеру тратил бы токены без запроса:
+
+```bash
+make daily-summary      # сформировать сводки прямо сейчас
+make schedule-resume    # включить расписание (07:00 Europe/Moscow)
+make schedule-pause     # выключить
+```
+
 `make help` — полный список целей.
 
 ---
@@ -89,7 +106,7 @@ make smoke-all                               # сквозной сценарий
 | `core` | Citus (2 узла), Valkey, SeaweedFS, Kafka, Schema Registry, Kafka Connect + Debezium, Kafka UI, ClickHouse, Keycloak, Temporal + UI, 5 Go-сервисов, web, Cube + Cube Store, OTel Collector, VictoriaMetrics + vmagent, Grafana, Loki, Tempo, GlitchTip — 23 постоянных контейнера | **13,5 ГБ** | ~18 ГБ |
 | `stream` | Flink JobManager + TaskManager, 3 джобы | ~16 ГБ | ~22 ГБ |
 | `lake` | Lakekeeper, Trino, Spark master + worker, Dagster | ~22 ГБ | ~34 ГБ |
-| `ai` | LiteLLM, Qdrant, MLflow, demand-forecast, ai-directors-svc, knowledge-indexer | ~16 ГБ (поверх `core`) | ~24 ГБ |
+| `ai` | LiteLLM, llm-stub, Qdrant, MLflow, demand-forecast (Feast + модель), ai-directors-svc, расписание сводок | ~16 ГБ (поверх `core`) | ~24 ГБ |
 | `gpu` | vLLM (chat + embeddings) | + 20 ГБ VRAM | + 35 ГБ |
 | `governance` | OpenMetadata, OpenSearch, ingestion | ~18 ГБ (поверх `core`) | ~26 ГБ |
 | `ydb` | YDB local (журнал движений остатков) | +2 ГБ к `core` | +2 ГБ |
@@ -138,6 +155,7 @@ make smoke-all                               # сквозной сценарий
 | Dagster | http://localhost:3002 | через Keycloak (OIDC-прокси) |
 | Qdrant | http://localhost:6333/dashboard | — |
 | LiteLLM | http://localhost:4001 | `sk-bismar-local-master-key` |
+| llm-stub (fallback) | http://localhost:4002/docs | — |
 | MLflow | http://localhost:5001 | — |
 | demand-forecast | http://localhost:8300/docs | — |
 | OpenMetadata | http://localhost:8585 | через Keycloak (`admin`) |
@@ -201,6 +219,8 @@ Row-level security в Cube строится ровно по этим атриб�
 | Компонент | Когда не работает | Fallback |
 |---|---|---|
 | **vLLM** | нет NVIDIA GPU (профиль `gpu` не поднят) | LiteLLM маршрутизирует алиасы `bismar-chat` и `bismar-embed` на `llm-stub` — локальный OpenAI-совместимый сервис (`ml/llm_stub`). Он **детерминированный**: отвечает по шаблонам, корректно выполняет tool calling (возвращает валидные `tool_calls` по схеме инструментов) и считает эмбеддинги по-настоящему, на CPU, через `sentence-transformers` + `intfloat/multilingual-e5-small`. То есть агентный цикл, поиск по базе знаний и Qdrant работают честно — «придуманные» в заглушке только формулировки текста ответа. Переключение на реальную модель: `LLM_BACKEND_MODE=openai` + `OPENAI_API_KEY`, либо `make up-gpu` |
+| **Прогноз спроса на другом горизонте** | модель обучена на фиксированный горизонт (`FORECAST_HORIZON_DAYS=14`) | запрос на другой горизонт пересчитывается **линейно** из дневной скорости, и ответ `/predict` содержит поле `note` с прямым предупреждением: сезонность в таком пересчёте не учтена. Выдавать результат модели, обученной на 14 дней, как прогноз на 60 без оговорки значило бы приписать ей точность, которой у неё нет |
+| **Одобренное действие агента** | в демо-домене нет подсистем закупки и биллинга, которым можно отправить команду | после одобрения человеком Temporal-активность пишет строку в `agent_action_log` и переводит предложение в `EXECUTED`. Это настоящий эффект, а не имитация: таблица входит в CDC-публикацию, поэтому одобрение проходит путь Postgres → Debezium → Kafka → Iceberg так же, как любая бизнес-таблица. Чего она **не** делает — не создаёт заказ поставщику и не меняет кредитный лимит клиента |
 | **Citus CDC** | `citus.enable_change_data_capture` на распределённых таблицах локально требует отдельного слота на каждый шард | таблица `orders_outbox` сделана **локальной** (не распределённой) на координаторе — Debezium читает её одним слотом. Это рекомендованный паттерн для outbox и он не теряет события. Распределённые `orders`/`order_items` отдаются в CDC штатным Debezium на координаторе; детали и ограничения — в [`docs/adr/0012-citus-cdc-outbox.md`](docs/adr/0012-citus-cdc-outbox.md) |
 | **Flink → ClickHouse** | официального JDBC-коннектора для Flink 2.x нет | собственный sink на Flink Sink V2 + `clickhouse-jdbc` 0.10.0 в `flink-jobs/`. Это рабочий код, а не заглушка: батчи, retry, идемпотентность через `ReplacingMergeTree` |
 | **Dagster + Keycloak** | у Dagster OSS нет нативного OIDC | перед Dagster стоит `oauth2-proxy`, который проверяет OIDC Keycloak и пробрасывает заголовки. Сам Dagster слушает только внутреннюю сеть |
@@ -217,7 +237,7 @@ Row-level security в Cube строится ровно по этим атриб�
 | `services/` | Go: `pkg/` (общий код), `api-gateway`, `catalog-svc`, `orders-svc`, `stock-svc`, `workflows` (Temporal), `ai-directors-svc`, `loadgen` |
 | `web/` | Next.js: вход через Keycloak, сводка из Cube, заказы, чат с AI-директором |
 | `flink-jobs/` | Kotlin + Gradle Kotlin DSL, shadow jar: `sales-aggregates`, `order-enrichment`, `stock-anomalies` |
-| `ml/` | `feature_repo` (Feast), `demand_forecast` (обучение + FastAPI), `indexer` (Qdrant), `llm_stub` |
+| `ml/` | `feature_repo` (Feast: entity `sku` и `customer`, offline store Trino, online store Valkey), `demand_forecast` (обучение с регистрацией в MLflow + FastAPI-сервинг), `indexer` (база знаний в Qdrant), `llm_stub` |
 | `data/` | `dbt` (targets clickhouse и trino), `cube`, `clickhouse` (DDL, Kafka engine, MV), `orchestration` (Dagster) |
 | `governance/` | ODCS-контракты данных, конфиги ingestion OpenMetadata |
 | `observability/` | OTel Collector, Grafana provisioning и дашборды, Loki, Tempo, VictoriaMetrics |

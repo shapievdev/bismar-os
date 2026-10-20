@@ -1,0 +1,121 @@
+# LLM-шлюз.
+#
+# Сервисы знают только два алиаса: bismar-chat и bismar-embed. Чем они
+# обслуживаются — vLLM на GPU, внешний провайдер или детерминированная
+# заглушка — вопрос конфигурации, а не кода. Это и есть смысл шлюза:
+# ai-directors-svc не меняется при смене модели.
+#
+# Порядок в списке = приоритет. LiteLLM пробует модели сверху вниз
+# и переходит к следующей при ошибке подключения. Поэтому заглушка стоит
+# последней: она доступна всегда и служит гарантированным fallback-ом.
+
+model_list:
+  # ---------------------------------------------------------------- chat
+  # 1. vLLM на GPU. Доступен только при поднятом профиле gpu.
+  - model_name: bismar-chat
+    litellm_params:
+      model: hosted_vllm/${VLLM_CHAT_MODEL}
+      api_base: http://vllm-chat:8000/v1
+      api_key: "not-needed"
+      # Короткий таймаут на подключение: если профиля gpu нет, шлюз
+      # должен быстро перейти к следующему бэкенду, а не висеть минуту
+      # на каждом запросе.
+      timeout: 120
+      stream_timeout: 120
+    model_info:
+      mode: chat
+      base_model: ${VLLM_CHAT_MODEL}
+
+  # 2. Внешний OpenAI-совместимый провайдер. Включается ключом в .env.
+  #    Без ключа LiteLLM пропускает эту запись.
+  - model_name: bismar-chat
+    litellm_params:
+      model: openai/${OPENAI_CHAT_MODEL}
+      api_base: ${OPENAI_API_BASE}
+      api_key: ${OPENAI_API_KEY}
+      timeout: 60
+    model_info:
+      mode: chat
+
+  # 3. Детерминированная заглушка. Последняя в списке и всегда доступна.
+  #    Эмбеддинги и tool calling в ней настоящие, шаблонны только
+  #    формулировки текста — подробности в ml/llm_stub/app.py.
+  - model_name: bismar-chat
+    litellm_params:
+      model: openai/bismar-chat-stub
+      api_base: http://llm-stub:8000/v1
+      api_key: "stub"
+      timeout: 30
+    model_info:
+      mode: chat
+
+  # ------------------------------------------------------------ embeddings
+  - model_name: bismar-embed
+    litellm_params:
+      model: hosted_vllm/${VLLM_EMBED_MODEL}
+      api_base: http://vllm-embed:8000/v1
+      api_key: "not-needed"
+      timeout: 120
+    model_info:
+      mode: embedding
+
+  - model_name: bismar-embed
+    litellm_params:
+      model: openai/${OPENAI_EMBED_MODEL}
+      api_base: ${OPENAI_API_BASE}
+      api_key: ${OPENAI_API_KEY}
+      timeout: 60
+    model_info:
+      mode: embedding
+
+  # Эмбеддинги заглушки считаются по-настоящему на CPU моделью
+  # multilingual-e5-small, поэтому семантический поиск по базе знаний
+  # работает полноценно даже без GPU и без внешнего ключа.
+  - model_name: bismar-embed
+    litellm_params:
+      model: openai/bismar-embed-stub
+      api_base: http://llm-stub:8000/v1
+      api_key: "stub"
+      # Первый запрос после старта грузит модель (~20 с), поэтому
+      # таймаут заметно больше, чем у чата.
+      timeout: 180
+    model_info:
+      mode: embedding
+
+router_settings:
+  routing_strategy: simple-shuffle
+  # Fallback по списку: при недоступности vLLM и внешнего провайдера
+  # запрос уходит в заглушку. Без этого отсутствие GPU означало бы
+  # полную неработоспособность AI-директоров.
+  num_retries: 2
+  retry_after: 1
+  allowed_fails: 1
+  # Бэкенд, упавший по таймауту, выводится из ротации на минуту:
+  # иначе каждый запрос снова ждёт недоступный vLLM.
+  cooldown_time: 60
+
+litellm_settings:
+  drop_params: true
+  # Логирование запросов: нужно для разбора «почему агент ответил так».
+  # В прод-режиме здесь был бы отдельный приёмник, локально — stdout.
+  set_verbose: false
+  json_logs: true
+  # Учёт токенов по сервисам: каждый сервис ходит со своим виртуальным
+  # ключом, и расход виден по ключу в /metrics.
+  success_callback: ["prometheus"]
+  failure_callback: ["prometheus"]
+  request_timeout: 180
+  # Лимиты: агентный цикл делает до пяти вызовов на вопрос, и без
+  # лимита один пользователь может занять шлюз целиком.
+  max_budget: 0
+  budget_duration: 30d
+
+general_settings:
+  master_key: ${LITELLM_MASTER_KEY}
+  # Ключи и бюджеты хранятся в PostgreSQL: без БД LiteLLM не умеет
+  # виртуальные ключи, а значит и учёт расхода по сервисам.
+  database_url: ${LITELLM_DATABASE_URL}
+  store_model_in_db: false
+  # Метрики на том же порту, что API: отдельный порт потребовал бы
+  # второй публикации и правки scrape-конфига vmagent.
+  telemetry: false

@@ -11,6 +11,7 @@
 /web/node_modules/
 /web/.next/
 /web/out/
+/web/tsconfig.tsbuildinfo
 /flink-jobs/build/
 /flink-jobs/.gradle/
 /data/dbt/target/

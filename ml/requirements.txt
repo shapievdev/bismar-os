@@ -13,7 +13,13 @@ fastapi==0.149.0
 uvicorn[standard]==0.54.0
 pydantic==2.14.1
 numpy==2.5.4
-pandas==3.0.6
+# pandas 2.x, не 3.x: feast 0.67.0 требует pandas<3 (решение 12 в
+# VERSIONS.md). Прогноз спроса и Feast живут в одном окружении, поэтому
+# версия общая.
+pandas==2.3.3
 scikit-learn==1.9.1
 mlflow==3.17.1
 trino==0.340.0
+# Feast: offline store Trino, online store Valkey (redis-протокол).
+# Экстра redis тянет redis<8 — это ограничение Feast, а не наш выбор.
+feast[trino,redis]==0.67.0
