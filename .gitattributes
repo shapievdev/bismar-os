@@ -4,3 +4,4 @@
 *.gz binary
 services/gen/** linguist-generated=true
 web/lib/gen/** linguist-generated=true
+flink-jobs/gradle/wrapper/gradle-wrapper.jar binary

@@ -17,7 +17,8 @@ quay.io API, Maven Central (`repo1.maven.org`), Confluent Maven (`packages.confl
 | Go | 1.26.2 | `golang:1.26.2-alpine` | ✅ | 2026-10-19 |
 | Node.js | 24.22.0 (LTS Krypton) | `node:24.22.0-alpine` | ✅ | 2026-10-19 |
 | Python | 3.12 | `python:3.12-slim-bookworm` | ✅ | 2026-10-19 |
-| JDK | 21 (Temurin) | `gradle:9.2.0-jdk21` | ✅ | 2026-10-19 |
+| JDK | 21 (сборка), байткод под 17 | `gradle:9.8.1-jdk21-noble` | ✅ | 2026-10-19 |
+| Gradle | 9.8.1 | `gradle:9.8.1-jdk21-noble` | ✅ | 2026-10-19 |
 | Kotlin | 2.4.21 | Gradle plugin | — | 2026-10-19 |
 | buf | 1.74.0 | `bufbuild/buf` | ✅ | 2026-10-19 |
 | goose | 3.29.0 | Go module | ✅ | 2026-10-19 |
@@ -77,6 +78,12 @@ quay.io API, Maven Central (`repo1.maven.org`), Confluent Maven (`packages.confl
 | iceberg-flink-runtime-2.2 | 1.12.0 | Maven Central | — | 2026-10-19 |
 | kafka-protobuf-serializer | 8.3.2 | packages.confluent.io | — | 2026-10-19 |
 | clickhouse-jdbc / client-v2 | 0.10.0 | Maven Central | — | 2026-10-19 |
+| kafka-avro-serializer | 8.3.2 | packages.confluent.io | — | 2026-10-19 |
+| hadoop-common | 3.4.2 | Maven Central | — | 2026-10-19 |
+| Kotlin shadow plugin | 9.6.1 | Gradle Plugin Portal | — | 2026-10-19 |
+| ktlint-gradle | 14.2.0 (ktlint 1.8.0) | Gradle Plugin Portal | — | 2026-10-19 |
+| JUnit BOM | 6.1.3 | Maven Central | — | 2026-10-19 |
+| AssertJ | 3.27.7 | Maven Central | — | 2026-10-19 |
 
 ## Профиль `lake`
 

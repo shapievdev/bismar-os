@@ -177,7 +177,7 @@ k8s-down: ## Удалить kind-кластер
 # lint / test
 #######################################################################
 .PHONY: lint lint-repo lint-go lint-proto lint-kotlin lint-python lint-ts lint-tf lint-dbt
-lint: lint-repo lint-go lint-proto lint-python lint-ts lint-tf lint-dbt ## Все линтеры (кроме Kotlin — нужен JDK)
+lint: lint-repo lint-go lint-proto lint-kotlin lint-python lint-ts lint-tf lint-dbt ## Все линтеры
 	@echo "✔ lint пройден"
 
 lint-repo: ## Проверки репозитория: запрет latest, запрет секретов в манифестах
@@ -194,8 +194,8 @@ lint-proto: ## buf lint + buf breaking
 	cd $(ROOT)/proto && $(ROOT)/scripts/buf.sh breaking --against '.git#subdir=proto' || \
 	  echo "  (нет базовой ревизии для buf breaking — пропущено)"
 
-lint-kotlin: ## Сборка и проверка Flink-джоб (нужен JDK 21)
-	cd $(ROOT)/flink-jobs && ./gradlew --no-daemon check
+lint-kotlin: ## ktlint + компиляция Flink-джоб (JDK не обязателен — есть контейнер)
+	$(ROOT)/scripts/gradle.sh check
 
 lint-python: ## ruff по ml/ и data/
 	$(ROOT)/scripts/lint-python.sh
@@ -210,14 +210,14 @@ lint-dbt: ## dbt parse по обоим targets
 	$(ROOT)/scripts/lint-dbt.sh
 
 .PHONY: test test-go test-kotlin test-python test-ts
-test: test-go test-python test-ts ## Юнит-тесты (Kotlin — отдельно, нужен JDK)
+test: test-go test-kotlin test-python test-ts ## Юнит-тесты всех языков
 	@echo "✔ test пройден"
 
 test-go:
 	cd $(ROOT)/services && go test ./... -count=1
 
 test-kotlin:
-	cd $(ROOT)/flink-jobs && ./gradlew --no-daemon test
+	$(ROOT)/scripts/gradle.sh test
 
 test-python:
 	$(ROOT)/scripts/test-python.sh

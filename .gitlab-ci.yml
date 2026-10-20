@@ -14,7 +14,7 @@ variables:
   GO_IMAGE: golang:1.26.2-alpine
   NODE_IMAGE: node:24.22.0-alpine
   PYTHON_IMAGE: python:3.12-slim-bookworm
-  GRADLE_IMAGE: gradle:9.2.0-jdk21
+  GRADLE_IMAGE: gradle:9.8.1-jdk21-noble
   BUF_IMAGE: bufbuild/buf:1.74.0
   TERRAFORM_IMAGE: hashicorp/terraform:1.16.6
   HELM_IMAGE: alpine/helm:3.19.0

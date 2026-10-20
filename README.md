@@ -155,9 +155,9 @@ Realm `bismar`, пароль у всех — `KEYCLOAK_DEMO_PASSWORD` (по ум
 | Логин | Роль | `manager_id` | `region` |
 |---|---|---|---|
 | `ceo` | `ceo` | — | — |
-| `comdir` | `commercial_director` | — | — |
-| `findir` | `finance_director` | — | — |
-| `logdir` | `logistics_director` | — | — |
+| `comdir` | `commercial_director` | — | `ЦФО` |
+| `findir` | `finance_director` | — | `ЦФО` |
+| `logdir` | `logistics_director` | — | `ЦФО` |
 | `manager1` | `sales_manager` | `MGR-001` | `ЦФО` |
 | `manager2` | `sales_manager` | `MGR-002` | `СЗФО` |
 | `warehouse1` | `warehouse` | — | `ЦФО` |

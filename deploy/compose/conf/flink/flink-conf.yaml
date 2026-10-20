@@ -1,0 +1,70 @@
+# Flink session cluster для локального окружения.
+#
+# Session cluster, а не application mode: в session-кластер можно отправить
+# все четыре джобы и перезапустить одну, не трогая остальные. В application
+# mode каждая джоба — отдельный кластер, то есть четыре JobManager-а,
+# что на ноутбуке неоправданно. Прод-путь — Flink Kubernetes Operator
+# с application mode на джобу, манифесты в deploy/k8s/platform/flink-operator/.
+
+jobmanager.rpc.address: flink-jobmanager
+jobmanager.rpc.port: 6123
+jobmanager.bind-host: 0.0.0.0
+jobmanager.memory.process.size: 1024m
+
+taskmanager.bind-host: 0.0.0.0
+taskmanager.host: flink-taskmanager
+taskmanager.memory.process.size: 1600m
+# Слотов ровно столько, сколько параллелизма нужно четырём джобам:
+# 4 джобы × параллелизм 2 = 8, плюс запас на пересоздание задач.
+taskmanager.numberOfTaskSlots: 10
+
+parallelism.default: 2
+
+rest.address: flink-jobmanager
+rest.bind-address: 0.0.0.0
+rest.port: 8081
+
+#---------------------------------------------------------- чекпоинты
+execution.checkpointing.interval: 30s
+execution.checkpointing.min-pause: 15s
+execution.checkpointing.timeout: 5min
+execution.checkpointing.max-concurrent-checkpoints: 1
+execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+execution.checkpointing.mode: EXACTLY_ONCE
+# Несколько сохранённых чекпоинтов дают запас: если последний оказался
+# битым, можно восстановиться из предыдущего.
+state.checkpoints.num-retained: 5
+
+# Состояние в RocksDB, а не в heap: broadcast state справочников
+# и keyed state джобы аномалий растут с числом позиций, и heap
+# на 1,6 ГБ упёрся бы в предел.
+state.backend.type: rocksdb
+state.backend.incremental: true
+
+#---------------------------------------------------------- S3 (SeaweedFS)
+# Плагин flink-s3-fs-hadoop кладётся в plugins/ при старте контейнера.
+s3.endpoint: http://seaweedfs:8333
+# SeaweedFS не поддерживает virtual-hosted-style: без path-style клиент
+# обратится к bucket.seaweedfs:8333 и не найдёт хост.
+s3.path.style.access: true
+# Ключи приходят из окружения (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY),
+# а не записаны здесь: в репозитории секретов нет.
+
+#---------------------------------------------------------- восстановление
+restart-strategy.type: fixed-delay
+restart-strategy.fixed-delay.attempts: 2147483647
+restart-strategy.fixed-delay.delay: 10s
+
+#---------------------------------------------------------- метрики
+metrics.reporters: prom
+metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+metrics.reporter.prom.port: 9249
+# Лаг потребителя Kafka — главная метрика потокового слоя; без этой
+# области видимости она не экспортируется.
+metrics.scope.operator: flink.taskmanager.job.operator
+
+#---------------------------------------------------------- прочее
+classloader.resolve-order: parent-first
+# JSON-план джобы в UI помогает понять, где именно стоит бэкпрешер.
+web.submit.enable: false
+web.cancel.enable: true

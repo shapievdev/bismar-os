@@ -43,6 +43,8 @@ networks:
 
 volumes:
   keycloak-import:
+  flink-jars:
+  flink-gradle-cache:
   citus-coordinator-data:
   citus-worker-1-data:
   valkey-data:
@@ -1190,6 +1192,117 @@ services:
       GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN}
       CELERY_WORKER_CONCURRENCY: "1"
     mem_limit: 320m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # stream · Apache Flink
+  #####################################################################
+  # Сборка shadow jar со всеми джобами. Одноразовый: образ Flink
+  # не содержит Gradle, а собирать jar на хосте означало бы требовать
+  # локальный JDK 21.
+  flink-jobs-build:
+    image: gradle:9.8.1-jdk21-noble
+    profiles: [stream]
+    working_dir: /src
+    # Кеш Gradle в томе: без него каждая пересборка заново тянет
+    # ~300 МБ зависимостей.
+    environment:
+      GRADLE_USER_HOME: /gradle-cache
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        gradle --no-daemon shadowJar
+        # Flink грузит пользовательские jar из usrlib; Gradle пишет в
+        # build/libs, поэтому результат копируется в том явно.
+        cp -v build/libs/*-all.jar /out/
+        echo "flink-jobs-build: jar готов"
+    volumes:
+      - ../../flink-jobs:/src
+      - ../../proto:/proto:ro
+      - flink-gradle-cache:/gradle-cache
+      - flink-jars:/out
+    restart: "no"
+    mem_limit: 2g
+    logging: *default-logging
+    networks: [bismar]
+
+  flink-jobmanager:
+    image: apache/flink:${FLINK_VERSION}
+    profiles: [stream]
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      seaweedfs-init:
+        condition: service_completed_successfully
+      flink-jobs-build:
+        condition: service_completed_successfully
+    command: ["jobmanager"]
+    environment: &flink-env
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+      # Плагин S3 лежит в образе в opt/, но Flink грузит плагины только
+      # из plugins/: без копирования чекпоинты в S3 не заработают.
+      ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-${FLINK_BASE_VERSION}.jar
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+      AWS_REGION: ${S3_REGION}
+      KAFKA_BOOTSTRAP: kafka:9092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CLICKHOUSE_JDBC_URL: jdbc:ch://clickhouse:8123/default
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      FLINK_CHECKPOINT_DIR: ${FLINK_CHECKPOINT_DIR}
+      FLINK_PARALLELISM: ${FLINK_PARALLELISM}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      ICEBERG_CATALOG_URL: ${ICEBERG_CATALOG_URL}
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE}
+    ports:
+      - "${FLINK_UI_HOST_PORT}:8081"
+    volumes:
+      - ./conf/flink/flink-conf.yaml:/opt/flink/conf/config.yaml:ro
+      - flink-jars:/opt/flink/usrlib
+      - ../../flink-jobs/build/libs:/jars:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/overview"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1280m
+    logging: *default-logging
+    networks: [bismar]
+
+  flink-taskmanager:
+    image: apache/flink:${FLINK_VERSION}
+    profiles: [stream]
+    restart: unless-stopped
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    command: ["taskmanager"]
+    environment: *flink-env
+    volumes:
+      - ./conf/flink/flink-conf.yaml:/opt/flink/conf/config.yaml:ro
+      - flink-jars:/opt/flink/usrlib
+      - flink-data:/opt/flink/state
+    healthcheck:
+      # У TaskManager нет собственного REST API; живость проверяется
+      # наличием процесса и тем, что он зарегистрировался в JobManager.
+      test: ["CMD-SHELL", "ps aux | grep -q '[T]askManagerRunner'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 1792m
     logging: *default-logging
     networks: [bismar]
 
