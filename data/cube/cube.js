@@ -35,9 +35,21 @@ const REGION_SCOPED_ROLES = [
 ];
 
 /** Кубы и представления, у которых есть измерение region. */
-const REGION_AWARE = ['sales', 'plan_execution', 'stock', 'customers', 'revenue_overview'];
+const REGION_AWARE = [
+  'sales',
+  'sales_history',
+  'plan_execution',
+  'stock',
+  'customers',
+  'revenue_overview',
+];
 
 /** Кубы и представления, у которых есть измерение manager_id. */
+// sales_history НЕ входит в MANAGER_AWARE: витрина gld_sales_yoy
+// агрегирована до (месяц, регион, категория) и не содержит manager_id.
+// Фильтр по несуществующему измерению вернул бы ошибку Cube, а не
+// пустой результат — поэтому для менеджера исторические метрики
+// ограничены регионом, а не менеджером.
 const MANAGER_AWARE = ['sales', 'plan_execution', 'customers', 'revenue_overview'];
 
 const hasRole = (roles, role) => Array.isArray(roles) && roles.includes(role);
@@ -102,6 +114,17 @@ module.exports = {
     query.filters = query.filters || [];
 
     if (hasRole(roles, ROLE.SALES_MANAGER)) {
+      // Менеджеру исторические метрики доступны в разрезе его региона:
+      // см. комментарий к MANAGER_AWARE выше.
+      for (const cube of cubes) {
+        if (cube === 'sales_history' && ctx.region) {
+          query.filters.push({
+            member: 'sales_history.region',
+            operator: 'equals',
+            values: [ctx.region],
+          });
+        }
+      }
       if (!ctx.manager_id) {
         // Менеджер без атрибута manager_id — ошибка настройки realm-а.
         // Пустой результат был бы хуже: расхождение списали бы на данные.

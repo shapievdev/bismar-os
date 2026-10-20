@@ -1,0 +1,16 @@
+# Dagster и интеграции.
+#
+# Версии dagster-* и dagster совпадают по минору намеренно: пакеты
+# интеграций жёстко привязаны к ядру, и расхождение даёт ошибку импорта
+# при старте code location, а не при использовании ассета.
+dagster==1.13.26
+dagster-webserver==1.13.26
+dagster-postgres==0.29.26
+dagster-dbt==0.29.26
+dagster-pyspark==0.29.26
+
+# Клиенты, которые нужны ассетам напрямую.
+clickhouse-connect==1.11.0
+trino==0.340.0
+psycopg[binary]==3.3.6
+feast==0.67.0

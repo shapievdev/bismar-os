@@ -1,0 +1,120 @@
+version: 2
+
+models:
+  - name: gld_sales_monthly
+    description: >
+      Продажи по месяцам за всю историю из Iceberg. Основа для метрик
+      «год к году» и «сезонность», которые ClickHouse посчитать не может:
+      там горячее окно в 90 дней.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "revenue_minor >= cost_minor"
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "margin_minor = revenue_minor - cost_minor"
+    columns:
+      - name: period_month
+        data_type: timestamp(6)
+        constraints:
+          - type: not_null
+      - name: region
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: category
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: manager_id
+        data_type: varchar
+      - name: orders_count
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: customers_count
+        data_type: bigint
+      - name: items_count
+        data_type: bigint
+      - name: revenue_minor
+        data_type: bigint
+        constraints:
+          - type: not_null
+      - name: cost_minor
+        data_type: bigint
+      - name: margin_minor
+        data_type: bigint
+
+  - name: gld_sales_yoy
+    description: Выручка и маржа в сравнении с тем же месяцем прошлого года.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: period_month
+        data_type: timestamp(6)
+        constraints:
+          - type: not_null
+      - name: region
+        data_type: varchar
+      - name: category
+        data_type: varchar
+      - name: revenue_minor
+        data_type: bigint
+      - name: revenue_minor_prev_year
+        data_type: bigint
+        description: null, если год назад продаж в этом разрезе не было.
+      - name: margin_minor
+        data_type: bigint
+      - name: margin_minor_prev_year
+        data_type: bigint
+      - name: orders_count
+        data_type: bigint
+      - name: orders_count_prev_year
+        data_type: bigint
+      - name: revenue_delta_minor
+        data_type: bigint
+      - name: revenue_growth_percent
+        data_type: double
+        description: >
+          null, когда год назад выручки не было: ноль читался бы
+          как «роста нет», что неверно.
+
+  - name: gld_seasonality
+    description: >
+      Сезонный индекс месяца по категориям. Потребители — прогноз спроса
+      и закупки.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: category
+        data_type: varchar
+        constraints:
+          - type: not_null
+      - name: month_number
+        data_type: bigint
+        constraints:
+          - type: not_null
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 12
+                inclusive: true
+      - name: avg_revenue_minor
+        data_type: double
+      - name: avg_month_revenue_minor
+        data_type: double
+      - name: seasonality_index
+        data_type: double
+      - name: years_observed
+        data_type: bigint
+      - name: is_reliable
+        data_type: boolean
+        description: >
+          false, если индекс посчитан по одному году — это не сезонность,
+          а одно наблюдение.

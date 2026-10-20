@@ -93,6 +93,7 @@ services:
       SERVICE_DATABASES: >-
         ${TEMPORAL_DB} ${TEMPORAL_VISIBILITY_DB} ${GLITCHTIP_DB}
         ${LAKEKEEPER_DB} ${MLFLOW_DB} ${OPENMETADATA_DB} ${KEYCLOAK_DB}
+        ${DAGSTER_DB}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
       - "${PG_HOST_PORT}:5432"
@@ -1303,6 +1304,310 @@ services:
       retries: 10
       start_period: 30s
     mem_limit: 1792m
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # lake · Lakekeeper (Iceberg REST-каталог), Trino, Spark, Dagster
+  #####################################################################
+  lakekeeper-migrate:
+    image: quay.io/lakekeeper/catalog:${LAKEKEEPER_VERSION}
+    profiles: [lake]
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+    environment:
+      LAKEKEEPER__PG_ENCRYPTION_KEY: ${LAKEKEEPER_ENCRYPTION_KEY}
+      LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${LAKEKEEPER_DB}
+      LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${LAKEKEEPER_DB}
+    # Схему каталога накатывает сам Lakekeeper командой migrate — отдельный
+    # шаг, потому что сервер не должен делать миграции при каждом старте.
+    command: ["migrate"]
+    restart: "no"
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  lakekeeper:
+    image: quay.io/lakekeeper/catalog:${LAKEKEEPER_VERSION}
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on:
+      lakekeeper-migrate:
+        condition: service_completed_successfully
+    environment:
+      LAKEKEEPER__PG_ENCRYPTION_KEY: ${LAKEKEEPER_ENCRYPTION_KEY}
+      LAKEKEEPER__PG_DATABASE_URL_READ: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${LAKEKEEPER_DB}
+      LAKEKEEPER__PG_DATABASE_URL_WRITE: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@citus-coordinator:5432/${LAKEKEEPER_DB}
+      LAKEKEEPER__LISTEN_PORT: "8181"
+      LAKEKEEPER__BASE_URI: http://lakekeeper:8181
+      RUST_LOG: info
+    command: ["serve"]
+    ports:
+      - "${LAKEKEEPER_HOST_PORT}:8181"
+    healthcheck:
+      test: ["CMD", "/home/nonroot/lakekeeper-bin", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Bootstrap сервера, создание warehouse и namespaces bronze/silver/gold.
+  # Одноразовый: без него каталог отвечает на /config, но таблицы создать
+  # нельзя — warehouse это отдельная сущность Lakekeeper.
+  lakekeeper-init:
+    image: quay.io/debezium/connect:${DEBEZIUM_VERSION}
+    profiles: [lake]
+    depends_on:
+      lakekeeper:
+        condition: service_healthy
+      seaweedfs-init:
+        condition: service_completed_successfully
+    environment:
+      LAKEKEEPER_URL: ${LAKEKEEPER_URL}
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_BUCKET_WAREHOUSE: ${S3_BUCKET_WAREHOUSE}
+    entrypoint: ["/bin/bash", "/scripts/lakekeeper-init.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+    restart: "no"
+    mem_limit: 256m
+    logging: *default-logging
+    networks: [bismar]
+
+  trino:
+    image: trinodb/trino:${TRINO_VERSION}
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on:
+      lakekeeper-init:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+    environment:
+      ICEBERG_CATALOG_URL: ${ICEBERG_CATALOG_URL}
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_REGION: ${S3_REGION}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${TRINO_HOST_PORT}:8080"
+    volumes:
+      - ./conf/trino/config.properties:/etc/trino/config.properties:ro
+      - ./conf/trino/jvm.config:/etc/trino/jvm.config:ro
+      - ./conf/trino/node.properties:/etc/trino/node.properties:ro
+      - ./conf/trino/log.properties:/etc/trino/log.properties:ro
+      - ./conf/trino/catalog:/etc/trino/catalog:ro
+      - trino-data:/data/trino
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/v1/info"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    mem_limit: 1536m
+    logging: *default-logging
+    networks: [bismar]
+
+  spark-master:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/spark/Dockerfile
+      args:
+        SPARK_VERSION: ${SPARK_VERSION}
+    image: bismar/spark:${SPARK_VERSION}
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on:
+      lakekeeper-init:
+        condition: service_completed_successfully
+    environment: &spark-env
+      SPARK_MODE: master
+      SPARK_NO_DAEMONIZE: "true"
+      ICEBERG_CATALOG_URL: ${ICEBERG_CATALOG_URL}
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE}
+      S3_ENDPOINT: ${S3_ENDPOINT}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_REGION: ${S3_REGION}
+      TRINO_HOST: trino
+      CLOUDBERRY_HOST: cloudberry
+      CLOUDBERRY_DB: ${CLOUDBERRY_DB}
+      CLOUDBERRY_USER: ${CLOUDBERRY_USER}
+      CLOUDBERRY_PASSWORD: ${CLOUDBERRY_PASSWORD}
+    command: ["/opt/spark/sbin/start-master.sh"]
+    ports:
+      - "${SPARK_MASTER_HOST_PORT}:7077"
+      - "${SPARK_UI_HOST_PORT}:8080"
+    volumes:
+      - ../../data/spark:/opt/bismar/spark:ro
+      - spark-data:/opt/spark/work
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/json/"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    mem_limit: 1g
+    logging: *default-logging
+    networks: [bismar]
+
+  spark-worker:
+    image: bismar/spark:${SPARK_VERSION}
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    environment:
+      <<: *spark-env
+      SPARK_MODE: worker
+      SPARK_WORKER_CORES: "2"
+      SPARK_WORKER_MEMORY: "1600m"
+    command: ["/opt/spark/sbin/start-worker.sh", "spark://spark-master:7077"]
+    volumes:
+      - ../../data/spark:/opt/bismar/spark:ro
+      - spark-data:/opt/spark/work
+    mem_limit: 2g
+    logging: *default-logging
+    networks: [bismar]
+
+  # Собирает dbt manifest. Обязателен ДО старта Dagster: dagster-dbt
+  # строит ассеты из manifest.json, и без него code location
+  # не загружается вообще.
+  dbt-manifest:
+    image: bismar/dbt:1
+    profiles: [lake]
+    depends_on:
+      clickhouse-init:
+        condition: service_completed_successfully
+    environment:
+      DBT_PROFILES_DIR: /dbt
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_HTTP_PORT: "8123"
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB_MARTS: ${CLICKHOUSE_DB_MARTS}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        dbt deps
+        # parse, а не build: manifest нужен для графа ассетов, а сборку
+        # витрин запускает уже сам Dagster.
+        dbt parse --target clickhouse --no-send-anonymous-usage-stats
+    volumes:
+      - ../../data/dbt:/dbt
+    working_dir: /dbt
+    restart: "no"
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [bismar]
+
+  dagster:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/dagster/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/dagster:1
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+      trino:
+        condition: service_healthy
+      dbt-manifest:
+        condition: service_completed_successfully
+    environment:
+      DAGSTER_HOME: /opt/dagster/home
+      DAGSTER_PG_HOST: citus-coordinator
+      DAGSTER_PG_DB: ${DAGSTER_DB}
+      DAGSTER_PG_USER: ${POSTGRES_USER}
+      DAGSTER_PG_PASSWORD: ${POSTGRES_PASSWORD}
+      DBT_PROJECT_DIR: /opt/dagster/dbt
+      DBT_PROFILES_DIR: /opt/dagster/dbt
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_HTTP_PORT: "8123"
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB_MARTS: ${CLICKHOUSE_DB_MARTS}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+      TRINO_CATALOG: iceberg
+      TRINO_SCHEMA: gold
+      SPARK_MASTER_URL: spark://spark-master:7077
+      FEAST_REPO_PATH: /opt/dagster/feature_repo
+    volumes:
+      - ../../data/orchestration:/opt/dagster/app:ro
+      - ../../data/dbt:/opt/dagster/dbt
+      - ../../data/spark:/opt/dagster/spark:ro
+      - ../../ml/feature_repo:/opt/dagster/feature_repo
+      - dagster-home:/opt/dagster/home
+    # Dagster слушает только внутреннюю сеть: наружу его публикует
+    # oauth2-proxy, потому что нативного OIDC у Dagster OSS нет (ADR-0001).
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:3000/server_info"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    mem_limit: 1g
+    logging: *default-logging
+    networks: [bismar]
+
+  # Вход в Dagster через Keycloak. У Dagster OSS нет нативного OIDC,
+  # поэтому перед ним стоит прокси, который проверяет токен и пробрасывает
+  # заголовки. Честная заглушка, описанная в README.
+  dagster-auth-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_VERSION}
+    profiles: [lake]
+    restart: unless-stopped
+    depends_on:
+      dagster:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_URL_HOST}/realms/${KEYCLOAK_REALM}
+      OAUTH2_PROXY_CLIENT_ID: dagster
+      OAUTH2_PROXY_CLIENT_SECRET: ${KC_CLIENT_SECRET_DAGSTER}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET}
+      OAUTH2_PROXY_UPSTREAMS: http://dagster:3000
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_REDIRECT_URL: http://localhost:${DAGSTER_HOST_PORT}/oauth2/callback
+      OAUTH2_PROXY_COOKIE_SECURE: "false"
+      # Проверка подписи идёт по JWKS, доступному изнутри сети,
+      # а issuer в токене — публичный адрес Keycloak. Без этого
+      # прокси отвергает валидный токен.
+      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "false"
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "true"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+    ports:
+      - "${DAGSTER_HOST_PORT}:4180"
+    mem_limit: 128m
     logging: *default-logging
     networks: [bismar]
 

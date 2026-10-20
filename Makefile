@@ -129,8 +129,7 @@ break-data: check-env ## Испортить данные, чтобы прове�
 	$(ROOT)/scripts/break-data.sh
 
 dbt-build: check-env ## dbt build по обоим targets (clickhouse, trino)
-	$(COMPOSE) run --rm dbt build --target clickhouse
-	$(COMPOSE) run --rm dbt build --target trino
+	$(ROOT)/scripts/dbt-build.sh all
 
 #######################################################################
 # smoke

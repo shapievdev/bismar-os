@@ -1,0 +1,147 @@
+cubes:
+  - name: sales_history
+    description: >
+      Исторические метрики: год к году и сезонность. Источник — витрина
+      gold.gld_sales_yoy в Iceberg, читается через Trino.
+
+      Отдельный куб, а не расширение sales, потому что источник другой:
+      sales читает ClickHouse с горячим окном в 90 дней, а эти метрики
+      требуют двух лет истории. Объединять их в один куб означало бы
+      либо потерять историю, либо заставить табло ходить в Trino
+      за секундными ответами.
+
+      Доступен только при поднятом профиле lake: без Trino запросы
+      к этому кубу вернут ошибку подключения, и это honest failure —
+      лучше явная ошибка, чем тихий ноль.
+    sql_table: gold.gld_sales_yoy
+    # Второй источник данных: подключение объявлено в data/cube/cube.js,
+    # driverFactory выбирает его по имени.
+    data_source: trino
+
+    dimensions:
+      - name: period_month
+        title: Месяц
+        sql: period_month
+        type: time
+
+      - name: region
+        title: Регион
+        sql: region
+        type: string
+        # Фильтруется queryRewrite для региональных ролей.
+
+      - name: category
+        title: Категория
+        sql: category
+        type: string
+
+    measures:
+      - name: revenue_minor
+        sql: revenue_minor
+        type: sum
+        public: false
+
+      - name: revenue_prev_year_minor
+        sql: revenue_minor_prev_year
+        type: sum
+        public: false
+
+      - name: margin_minor
+        sql: margin_minor
+        type: sum
+        public: false
+
+      - name: revenue
+        title: Выручка
+        sql: "{revenue_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: revenue_prev_year
+        title: Выручка год назад
+        sql: "{revenue_prev_year_minor} / 100.0"
+        type: number
+        format: currency
+
+      - name: revenue_delta
+        title: Прирост к прошлому году
+        sql: "({revenue_minor} - {revenue_prev_year_minor}) / 100.0"
+        type: number
+        format: currency
+
+      - name: revenue_growth_percent
+        title: Рост год к году, %
+        description: >
+          Прирост выручки к тому же месяцу прошлого года.
+          null, когда год назад продаж в этом разрезе не было: ноль
+          читался бы как «роста нет», что неверно.
+        sql: >
+          if({revenue_prev_year_minor} = 0, NULL,
+             ({revenue_minor} - {revenue_prev_year_minor})
+             / CAST({revenue_prev_year_minor} AS DOUBLE) * 100)
+        type: number
+        format: percent
+
+      - name: orders_count
+        title: Число заказов
+        sql: orders_count
+        type: sum
+
+    pre_aggregations:
+      - name: yoy_rollup
+        description: >
+          Обновление раз в сутки: исторические витрины пересобираются
+          ночным заданием Dagster, и чаще обновлять предагрегат нечем.
+        measures:
+          - revenue_minor
+          - revenue_prev_year_minor
+          - margin_minor
+          - orders_count
+        dimensions:
+          - region
+          - category
+        time_dimension: period_month
+        granularity: month
+        refresh_key:
+          every: 1 day
+
+  - name: seasonality
+    description: >
+      Сезонный индекс месяца по категориям. Источник — gold.gld_seasonality
+      в Iceberg. Потребители: закупки и прогноз спроса.
+    sql_table: gold.gld_seasonality
+    data_source: trino
+
+    dimensions:
+      - name: category
+        title: Категория
+        sql: category
+        type: string
+
+      - name: month_number
+        title: Номер месяца
+        sql: month_number
+        type: number
+
+      - name: is_reliable
+        title: Оценка надёжна
+        description: >
+          false, если индекс посчитан по одному году. Такой индекс —
+          это одно наблюдение, а не сезонность.
+        sql: is_reliable
+        type: boolean
+
+    measures:
+      - name: seasonality_index
+        title: Сезонный индекс
+        description: >
+          Отношение средней выручки месяца к средней месячной выручке
+          по категории. 1,0 — средний месяц, 1,5 — на 50 % выше среднего.
+        sql: seasonality_index
+        type: avg
+
+      - name: avg_revenue
+        title: Средняя выручка месяца
+        sql: "{CUBE}.avg_revenue_minor / 100.0"
+        type: avg
+        format: currency

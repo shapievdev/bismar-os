@@ -1,0 +1,35 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: >
+      Сырой слой lakehouse. Одна append-only таблица, которую наполняет
+      Flink-джоба cdc-to-iceberg: все топики cdc.* пишутся в неё,
+      а имя топика лежит в колонке source_topic и в ключе партиционирования.
+
+      Почему одна таблица, а не таблица на топик: так требование «новый
+      CDC-топик появляется в Iceberg без перезапуска джобы» выполняется
+      буквально — новый топик это новое значение в существующей колонке.
+      Типизацию придают модели silver в этом же каталоге, то есть схема
+      применяется при чтении.
+    database: iceberg
+    schema: bronze
+    tables:
+      - name: cdc_events
+        description: Журнал доставки CDC-событий.
+        loaded_at_field: ingested_at
+        freshness:
+          warn_after: { count: 30, period: minute }
+          error_after: { count: 4, period: hour }
+        columns:
+          - name: source_topic
+            description: Топик Kafka, то есть таблица-источник в Postgres.
+          - name: payload_json
+            description: >
+              Содержимое CDC-записи в JSON. Структура описана Avro-схемой
+              в Schema Registry; дублировать её в схеме Iceberg означало бы
+              второй источник истины.
+          - name: source_offset
+            description: >
+              Offset в партиции Kafka. Вместе с (topic, partition) даёт
+              детерминированный порядок и ключ дедупликации.

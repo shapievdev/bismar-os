@@ -1,0 +1,44 @@
+# Dagster: состояние в том же PostgreSQL, что и остальные служебные БД.
+#
+# В памяти хранить нельзя: расписания, статусы прогонов и история
+# материализаций обязаны переживать перезапуск, иначе «когда последний раз
+# собиралась витрина» становится неотвечаемым вопросом.
+
+storage:
+  postgres:
+    postgres_db:
+      hostname:
+        env: DAGSTER_PG_HOST
+      username:
+        env: DAGSTER_PG_USER
+      password:
+        env: DAGSTER_PG_PASSWORD
+      db_name:
+        env: DAGSTER_PG_DB
+      port: 5432
+
+run_coordinator:
+  module: dagster.core.run_coordinator
+  class: QueuedRunCoordinator
+  config:
+    # На ноутбуке два одновременных прогона dbt уже упираются в CPU.
+    max_concurrent_runs: 2
+    tag_concurrency_limits:
+      # Spark-джобы обслуживания тяжелее остальных: больше одной
+      # одновременно не имеет смысла.
+      - key: kind
+        value: spark
+        limit: 1
+
+run_launcher:
+  module: dagster.core.launcher
+  class: DefaultRunLauncher
+
+telemetry:
+  enabled: false
+
+retention:
+  schedule:
+    purge_after_days: 30
+  sensor:
+    purge_after_days: 7

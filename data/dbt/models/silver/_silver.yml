@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: slv_orders
+    description: >
+      Типизированные заказы из bronze. Здесь применяется схема при чтении:
+      bronze хранит JSON, а структуру придаёт эта модель.
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+      - name: customer_id
+        data_tests:
+          - not_null
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['NEW', 'RESERVED', 'AWAITING_APPROVAL', 'CONFIRMED', 'SHIPPED', 'CANCELLED']
+      - name: total_minor
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: true
+
+  - name: slv_order_items
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, order_id, line_no]
+    columns:
+      - name: sku
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('slv_products')
+                field: sku
+      - name: quantity
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                inclusive: true
+
+  - name: slv_products
+    columns:
+      - name: sku
+        data_tests:
+          - not_null
+          - unique
+      - name: category
+        data_tests:
+          - not_null

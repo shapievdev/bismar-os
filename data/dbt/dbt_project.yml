@@ -22,9 +22,16 @@ vars:
   # Регионы присутствия «Бисмар» — используются в тесте accepted_values.
   regions: ["ЦФО", "СЗФО", "ЮФО", "ПФО", "УрФО", "СФО", "ДФО"]
 
+# Модели разделены по target-ам тегами, а НЕ условиями в коде.
+#
+# `dbt build --target clickhouse` собирает staging и marts,
+# `--target trino` — silver и gold. Разделение делается селектором
+# в scripts/dbt-build.sh и в ассетах Dagster: без него сборка на одном
+# target пыталась бы создать модели другого, и падала бы на синтаксисе
+# (json_value есть в Trino, но не в ClickHouse).
 models:
   bismar:
-    # ---- target clickhouse: оперативные витрины ----
+    # ---- target clickhouse: оперативные витрины, горячее окно 90 дней ----
     staging:
       +materialized: view
       +schema: raw
@@ -35,17 +42,23 @@ models:
       +tags: ["clickhouse", "marts"]
       +contract:
         enforced: true
-    # ---- target trino: историчеcкие витрины по Iceberg ----
+    # ---- target trino: вся история по Iceberg ----
     silver:
       +materialized: table
       +schema: silver
       +tags: ["trino", "silver"]
+      # Таблицы Iceberg в Parquet со сжатием zstd: тот же формат,
+      # в котором пишет Flink, чтобы не плодить варианты.
+      +table_properties:
+        format: PARQUET
     gold:
       +materialized: table
       +schema: gold
       +tags: ["trino", "gold"]
       +contract:
         enforced: true
+      +table_properties:
+        format: PARQUET
 
 tests:
   bismar:
