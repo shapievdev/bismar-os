@@ -1,0 +1,132 @@
+# Контракт данных на историю продаж в Iceberg.
+#
+# Главная проверка здесь — сходимость с ClickHouse за пересекающийся
+# период. Две независимые цепочки (Flink → ClickHouse и Flink →
+# Iceberg → dbt) считают одну и ту же выручку. Пока они совпадают,
+# можно спорить о цифре; как только расходятся, спорить не о чем —
+# и узнать об этом нужно от проверки, а не от директора.
+apiVersion: v3.0.2
+kind: DataContract
+id: bismar-sales-history-v1
+name: История продаж (Iceberg)
+version: 1.0.0
+status: active
+
+domain: commerce
+tenant: bismar
+dataProduct: sales-history
+
+description:
+  purpose: >-
+    Продажи по месяцам за всю историю. На них считаются «год к году»
+    и сезонность, которые ClickHouse посчитать не может: там горячее
+    окно 90 дней.
+  usage: >-
+    Читают: Cube (кубы sales_history и seasonality), прогноз спроса,
+    Cloudberry (выгрузка в MPP для тяжёлой аналитики).
+  limitations: >-
+    Месячная гранулярность. Дневная история есть только в bronze
+    (cdc_events) и восстанавливается пересборкой silver-слоя.
+
+servers:
+  - server: trino-local
+    type: trino
+    format: sql
+    host: trino
+    port: 8080
+    catalog: iceberg
+    schema: gold
+
+schema:
+  - name: gld_sales_monthly
+    physicalName: gld_sales_monthly
+    physicalType: table
+    logicalType: object
+    properties:
+      - name: period_month
+        logicalType: date
+        physicalType: timestamp(6)
+        required: true
+        partitioned: true
+      - name: region
+        logicalType: string
+        physicalType: varchar
+        required: true
+      - name: category
+        logicalType: string
+        physicalType: varchar
+        required: true
+      - name: manager_id
+        logicalType: string
+        physicalType: varchar
+      - name: revenue_minor
+        logicalType: integer
+        physicalType: bigint
+        required: true
+      - name: cost_minor
+        logicalType: integer
+        physicalType: bigint
+        required: true
+      - name: margin_minor
+        logicalType: integer
+        physicalType: bigint
+        required: true
+
+quality:
+  - type: sql
+    description: Маржа равна выручке минус себестоимость.
+    query: |
+      SELECT count(*) FROM iceberg.gold.gld_sales_monthly
+      WHERE margin_minor <> revenue_minor - cost_minor
+    mustBe: 0
+    dimension: consistency
+
+  - type: sql
+    description: >-
+      История покрывает минимум 18 месяцев. Seed генерирует два года;
+      меньше 18 означает, что silver собрался не полностью, и расчёт
+      «год к году» сравнит периоды, которых нет.
+    query: |
+      SELECT count(DISTINCT period_month) FROM iceberg.gold.gld_sales_monthly
+    mustBeGreaterThan: 17
+    dimension: completeness
+
+  - type: sql
+    description: Нет дублей по ключу агрегата.
+    query: |
+      SELECT count(*) FROM (
+          SELECT period_month, region, category, manager_id, count(*) AS n
+          FROM iceberg.gold.gld_sales_monthly
+          GROUP BY period_month, region, category, manager_id
+          HAVING count(*) > 1
+      ) t
+    mustBe: 0
+    dimension: uniqueness
+
+  - type: sql
+    description: >-
+      Признаки артикула согласованы между окнами: продажи за 30 дней
+      не могут быть меньше продаж за 7. Нарушение означало бы ошибку
+      в оконной функции, а на этих признаках учится прогноз спроса.
+    query: |
+      SELECT count(*) FROM iceberg.gold.gld_sku_features_daily
+      WHERE qty_sold_30d < qty_sold_7d OR qty_sold_7d < qty_sold_1d
+    mustBe: 0
+    dimension: consistency
+
+support:
+  - channel: data-platform
+    tool: other
+    scope: interactive
+    url: https://bismar.pro/internal/data-platform
+
+team:
+  - username: data-platform
+    role: owner
+    dateIn: '2026-10-20'
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: d
+    element: gld_sales_monthly.period_month

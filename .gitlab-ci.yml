@@ -177,7 +177,7 @@ test:python:
   before_script:
     - pip install --quiet -r ml/requirements-dev.txt
   script:
-    - pytest -q --junitxml=report.xml ml data/orchestration
+    - pytest -q --junitxml=report.xml ml data/orchestration scripts/tests
   artifacts:
     reports:
       junit: report.xml

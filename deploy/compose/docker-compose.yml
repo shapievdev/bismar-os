@@ -67,6 +67,8 @@ volumes:
   cloudberry-data:
   dagster-home:
   feast-registry:
+  openmetadata-keys:
+  openmetadata-token:
 
 services:
 
@@ -2141,6 +2143,265 @@ services:
       timeout: 10s
       retries: 30
       start_period: 300s
+    logging: *default-logging
+    networks: [bismar]
+
+  #####################################################################
+  # governance · OpenMetadata (каталог, lineage, домены) + OpenSearch
+  #####################################################################
+
+  # OpenSearch, а не Elasticsearch: OpenMetadata 2.0.x официально
+  # поддерживает ветку 2.19 (VERSIONS.md, решение 11), а лицензия
+  # Elasticsearch 7.11+ несовместима с её распространением в образе.
+  opensearch:
+    image: opensearchproject/opensearch:${OPENSEARCH_VERSION}
+    profiles: [governance]
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      # Плагин безопасности выключен: он требует TLS и собственных
+      # сертификатов, а OpenSearch здесь слушает только внутреннюю
+      # docker-сеть и наружу не публикуется ничем, кроме порта для
+      # отладки.
+      DISABLE_SECURITY_PLUGIN: "true"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      # Heap 1 ГБ: индексы каталога на демо-данных занимают десятки
+      # мегабайт, а дефолтные 50 % RAM хоста на ноутбуке означают
+      # отобранные у ClickHouse гигабайты.
+      OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g
+      bootstrap.memory_lock: "false"
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    ports:
+      - "${OPENSEARCH_HOST_PORT}:9200"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    mem_limit: 2g
+    logging: *default-logging
+    networks: [bismar]
+
+  # Ключи для подписи JWT ботов OpenMetadata.
+  #
+  # Генерируются здесь, а не берутся из образа: в образе лежит
+  # ОБЩЕИЗВЕСТНАЯ пара ключей из публичного репозитория проекта, и
+  # токен бота, подписанный ею, может выписать кто угодно. Локально
+  # это не атака, но и оставлять такое «по умолчанию» незачем —
+  # генерация занимает секунду.
+  openmetadata-keys:
+    image: alpine/openssl:${OPENSSL_VERSION}
+    profiles: [governance]
+    restart: "no"
+    entrypoint: ["/bin/sh", "/scripts/openmetadata-keys.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - openmetadata-keys:/keys
+    mem_limit: 64m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Миграции схемы OpenMetadata. Отдельный одноразовый контейнер,
+  # а не флаг сервера: сервер с автомиграцией при старте нельзя
+  # масштабировать, и порядок «миграция → старт» перестаёт быть виден.
+  openmetadata-migrate:
+    image: openmetadata/server:${OPENMETADATA_VERSION}
+    profiles: [governance]
+    restart: "no"
+    depends_on:
+      citus-coordinator:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+    environment: &openmetadata-env
+      # --- база метаданных (служебная БД на том же Citus-координаторе) ---
+      DB_HOST: citus-coordinator
+      DB_PORT: "5432"
+      DB_USER: ${POSTGRES_USER}
+      DB_USER_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_DRIVER_CLASS: org.postgresql.Driver
+      DB_SCHEME: postgresql
+      DB_USE_SSL: "false"
+      OM_DATABASE: ${OPENMETADATA_DB}
+      # --- поиск ---
+      SEARCH_TYPE: opensearch
+      ELASTICSEARCH_HOST: opensearch
+      ELASTICSEARCH_PORT: "9200"
+      ELASTICSEARCH_SCHEME: http
+      ELASTICSEARCH_INDEX_MAPPING_LANG: EN
+      # --- подпись токенов ботов ---
+      JWT_ISSUER: bismar-local
+      JWT_KEY_ID: bismar-local-key
+      RSA_PUBLIC_KEY_FILE_PATH: /etc/openmetadata/jwtkeys/public_key.der
+      RSA_PRIVATE_KEY_FILE_PATH: /etc/openmetadata/jwtkeys/private_key.der
+      # --- аутентификация через Keycloak ---
+      AUTHENTICATION_PROVIDER: custom-oidc
+      AUTHENTICATION_AUTHORITY: ${KEYCLOAK_URL_HOST}/realms/${KEYCLOAK_REALM}
+      AUTHENTICATION_CLIENT_ID: openmetadata
+      AUTHENTICATION_CLIENT_TYPE: confidential
+      AUTHENTICATION_CALLBACK_URL: http://localhost:${OPENMETADATA_HOST_PORT}/callback
+      # Два набора ключей: Keycloak подписывает токены людей, сам
+      # OpenMetadata — токены ботов. Без второго адреса ingestion
+      # не сможет authenticate'ся собственным токеном.
+      AUTHENTICATION_PUBLIC_KEYS: >-
+        [${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs,
+        http://openmetadata:8585/api/v1/system/config/jwks]
+      AUTHORIZER_CLASS_NAME: org.openmetadata.service.security.DefaultAuthorizer
+      AUTHORIZER_REQUEST_FILTER: org.openmetadata.service.security.JwtFilter
+      AUTHORIZER_ADMIN_PRINCIPALS: "[admin-user,ingestion-bot]"
+      AUTHORIZER_PRINCIPAL_DOMAIN: bismar.local
+      AUTHORIZER_ENFORCE_PRINCIPAL_DOMAIN: "false"
+      AUTHORIZER_ENABLE_SECURE_SOCKET: "false"
+      # --- оркестрация ingestion ---
+      # Выключено осознанно: OpenMetadata по умолчанию ждёт Airflow,
+      # а в этом окружении оркестратор — Dagster (ADR-0001). Ingestion
+      # запускается одноразовыми контейнерами и ассетами Dagster.
+      # С включённым клиентом интерфейс показывал бы кнопку «Deploy»,
+      # которая всегда падает.
+      PIPELINE_SERVICE_CLIENT_ENABLED: "false"
+      SERVER_HOST_API_URL: http://openmetadata:8585/api
+      # --- прочее ---
+      OPENMETADATA_HEAP_OPTS: -Xms1g -Xmx1g
+      MIGRATION_LIMIT_PARAM: "1200"
+      LOG_LEVEL: INFO
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        echo "openmetadata-migrate: накатываю схему"
+        ./bootstrap/openmetadata-ops.sh -d migrate
+        echo "openmetadata-migrate: готово"
+    volumes:
+      - openmetadata-keys:/etc/openmetadata/jwtkeys:ro
+    mem_limit: 1536m
+    logging: *default-logging
+    networks: [bismar]
+
+  openmetadata:
+    image: openmetadata/server:${OPENMETADATA_VERSION}
+    profiles: [governance]
+    restart: unless-stopped
+    depends_on:
+      openmetadata-migrate:
+        condition: service_completed_successfully
+      openmetadata-keys:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment: *openmetadata-env
+    ports:
+      - "${OPENMETADATA_HOST_PORT}:8585"
+      # Административный порт: только health и метрики, наружу
+      # публикуется для smoke-теста.
+      - "${OPENMETADATA_ADMIN_HOST_PORT}:8586"
+    volumes:
+      - openmetadata-keys:/etc/openmetadata/jwtkeys:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8586/healthcheck"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 120s
+    mem_limit: 2g
+    logging: *default-logging
+    networks: [bismar]
+
+  # Домены, команды и теги. Создаются до ingestion: иначе сущности
+  # приезжают в каталог без владельца и домена, а назначать домен
+  # тысяче таблиц руками никто не будет.
+  openmetadata-bootstrap:
+    image: openmetadata/ingestion:${OPENMETADATA_INGESTION_VERSION}
+    profiles: [governance]
+    restart: "no"
+    depends_on:
+      openmetadata:
+        condition: service_healthy
+    environment: &openmetadata-client-env
+      OPENMETADATA_URL: http://openmetadata:8585/api
+      KEYCLOAK_URL: ${KEYCLOAK_URL}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      KC_CLIENT_SECRET_OPENMETADATA: ${KC_CLIENT_SECRET_OPENMETADATA}
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD}
+      OM_ADMIN_USER: admin-user
+    entrypoint: ["/bin/bash", "/scripts/openmetadata-bootstrap.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ../../governance:/governance:ro
+      - openmetadata-token:/token
+    mem_limit: 512m
+    logging: *default-logging
+    networks: [bismar]
+
+  # Сбор метаданных из всех источников.
+  #
+  # Запускается через make ingest-metadata, а не поднимается с профилем:
+  # ingestion имеет смысл после seed и dbt build, иначе в каталог
+  # приедет пустая схема без строк и без lineage.
+  openmetadata-ingest:
+    image: openmetadata/ingestion:${OPENMETADATA_INGESTION_VERSION}
+    profiles: [tools]
+    restart: "no"
+    environment:
+      <<: *openmetadata-client-env
+      PG_HOST: citus-coordinator
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB_MARTS: ${CLICKHOUSE_DB_MARTS}
+      KAFKA_BOOTSTRAP: kafka:9092
+      SCHEMA_REGISTRY_URL: ${SCHEMA_REGISTRY_URL}
+      TRINO_USER: bismar
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI}
+      DAGSTER_URL: http://dagster:3000
+      INGEST_SOURCES: ${INGEST_SOURCES}
+    entrypoint: ["/bin/bash", "/scripts/openmetadata-ingest.sh"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ../../governance:/governance:ro
+      - ../../data/dbt:/dbt:ro
+      - openmetadata-token:/token
+    mem_limit: 1g
+    logging: *default-logging
+    networks: [bismar]
+
+  # Проверка контрактов данных (ODCS). Запускается через
+  # make check-contracts и в CI.
+  contracts-check:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/images/python-ml/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION}
+    image: bismar/python-ml:1
+    profiles: [tools]
+    restart: "no"
+    environment:
+      PG_HOST: citus-coordinator
+      PG_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_HTTP_PORT: "8123"
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB_MARTS: ${CLICKHOUSE_DB_MARTS}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+      TRINO_USER: bismar
+      TRINO_CATALOG: iceberg
+      CONTRACTS_DIR: /governance/contracts
+    command: ["python", "/app/scripts/check_contracts.py"]
+    volumes:
+      - ../../governance:/governance:ro
+    mem_limit: 512m
     logging: *default-logging
     networks: [bismar]
 

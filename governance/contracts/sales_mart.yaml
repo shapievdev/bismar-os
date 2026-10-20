@@ -1,0 +1,156 @@
+# Контракт данных на витрину продаж в ClickHouse.
+#
+# Контракт на ВИТРИНУ, а не на источник, отвечает на другой вопрос.
+# Контракт orders.yaml обещает корректность записи. Этот обещает то,
+# на что полагаются читатели витрины: Cube, дашборды, ИИ-директора.
+#
+# Отдельно он нужен из-за двух вещей, которых нет в источнике:
+# идемпотентности ReplacingMergeTree (дубль по ключу означает, что
+# FINAL вернёт не то, что ожидает витрина) и сходимости с Iceberg
+# (две независимые цепочки должны давать одно число — иначе
+# непонятно, которой верить).
+apiVersion: v3.0.2
+kind: DataContract
+id: bismar-sales-mart-v1
+name: Витрина продаж (ClickHouse)
+version: 1.0.0
+status: active
+
+domain: commerce
+tenant: bismar
+dataProduct: sales-mart
+
+description:
+  purpose: >-
+    Дневные продажи за горячее окно 90 дней: выручка, маржа, число
+    заказов в разрезах региона, категории и менеджера. Источник цифр
+    для Cube и, следовательно, для ответов ИИ-директоров.
+  usage: >-
+    Читают: Cube (семантический слой с RLS), Grafana, инструмент
+    query_metrics у агентов.
+  limitations: >-
+    Горячее окно 90 дней по TTL. История за два года живёт в Iceberg
+    (gold.gld_sales_monthly) — запрос «год к году» к этой витрине даст
+    пустой результат, а не ошибку, поэтому ограничение записано здесь.
+
+servers:
+  - server: clickhouse-local
+    type: clickhouse
+    format: sql
+    host: clickhouse
+    port: 8123
+    database: marts
+
+schema:
+  - name: fct_sales_daily
+    physicalName: fct_sales_daily
+    physicalType: table
+    logicalType: object
+    properties:
+      - name: order_date
+        logicalType: date
+        physicalType: Date
+        required: true
+        partitioned: true
+      - name: region
+        logicalType: string
+        physicalType: LowCardinality(String)
+        required: true
+      - name: category
+        logicalType: string
+        physicalType: LowCardinality(String)
+        required: true
+      - name: manager_id
+        logicalType: string
+        physicalType: String
+        required: true
+        description: Используется Cube для row-level security.
+      - name: revenue_minor
+        logicalType: integer
+        physicalType: Int64
+        required: true
+      - name: cost_minor
+        logicalType: integer
+        physicalType: Int64
+        required: true
+      - name: margin_minor
+        logicalType: integer
+        physicalType: Int64
+        required: true
+      - name: orders_count
+        logicalType: integer
+        physicalType: UInt64
+        required: true
+
+quality:
+  - type: sql
+    description: Маржа равна выручке минус себестоимость во всех строках.
+    query: |
+      SELECT count() FROM marts.fct_sales_daily
+      WHERE margin_minor != revenue_minor - cost_minor
+    mustBe: 0
+    dimension: consistency
+
+  - type: sql
+    description: Отрицательная выручка в агрегате витрины.
+    query: SELECT count() FROM marts.fct_sales_daily WHERE revenue_minor < 0
+    mustBe: 0
+    dimension: validity
+
+  - type: sql
+    description: >-
+      Нет дублей по ключу витрины. Проверяется БЕЗ FINAL осознанно:
+      с FINAL дубль схлопнется и проверка всегда пройдёт, не сказав
+      ничего о том, что строки дублируются на диске и любой запрос
+      без FINAL врёт.
+    query: |
+      SELECT count() FROM (
+          SELECT order_date, region, category, manager_id, count() AS n
+          FROM marts.fct_sales_daily
+          GROUP BY order_date, region, category, manager_id
+          HAVING n > 1
+      )
+    mustBe: 0
+    dimension: uniqueness
+
+  - type: sql
+    description: >-
+      Витрина не пуста и покрывает горячее окно. Пустая витрина
+      проходит все проверки выше: в ней нечему противоречить.
+    query: |
+      SELECT count() FROM marts.fct_sales_daily
+      WHERE order_date >= today() - 30
+    mustBeGreaterThan: 0
+    dimension: completeness
+
+  - type: sql
+    description: >-
+      TTL работает: строк старше 90 дней в витрине быть не должно.
+      Если они есть, окно растёт, а вместе с ним — объём и время
+      запросов, которые никто не ожидал.
+    query: |
+      SELECT count() FROM marts.fct_sales_daily
+      WHERE order_date < today() - 100
+    mustBe: 0
+    dimension: validity
+
+support:
+  - channel: data-platform
+    tool: other
+    scope: interactive
+    url: https://bismar.pro/internal/data-platform
+
+team:
+  - username: data-platform
+    role: owner
+    dateIn: '2026-10-20'
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: h
+    element: fct_sales_daily.order_date
+  - property: retention
+    value: 90
+    unit: d
+    element: fct_sales_daily.order_date

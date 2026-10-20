@@ -1,0 +1,27 @@
+# Модели из MLflow Registry.
+#
+# Модель прогноза спроса влияет на закупки, поэтому в каталоге она
+# должна быть рядом с данными, на которых обучена: вопрос «какая
+# версия сейчас отвечает на /predict и на чём она училась» не должен
+# требовать захода в MLflow.
+source:
+  type: mlflow
+  serviceName: bismar-mlflow
+  serviceConnection:
+    config:
+      type: Mlflow
+      trackingUri: ${MLFLOW_TRACKING_URI}
+      registryUri: ${MLFLOW_TRACKING_URI}
+  sourceConfig:
+    config:
+      type: MlModelMetadata
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}

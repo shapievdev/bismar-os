@@ -84,6 +84,23 @@ make feast-materialize  # перенести признаки в online store (V
 make train-forecast     # обучить модель и зарегистрировать её в MLflow
 ```
 
+Каталог данных наполняется отдельной командой — до наполнения данных
+в него приедет пустая схема без строк и без lineage:
+
+```bash
+make up-governance
+make ingest-metadata    # после make seed и make dbt-build
+make check-contracts    # контракты ODCS и сверки между хранилищами
+```
+
+Проверить, что проверки работают (а не просто всегда зелёные):
+
+```bash
+make break-data         # портит три места и говорит, кто должен заметить
+make check-contracts    # код 1 с перечислением нарушений
+make restore-data       # возвращает значения из бэкапа
+```
+
 Утренняя сводка директоров создаётся как Temporal Schedule **на паузе** —
 агентный цикл по таймеру тратил бы токены без запроса:
 
@@ -108,7 +125,7 @@ make schedule-pause     # выключить
 | `lake` | Lakekeeper, Trino, Spark master + worker, Dagster | ~22 ГБ | ~34 ГБ |
 | `ai` | LiteLLM, llm-stub, Qdrant, MLflow, demand-forecast (Feast + модель), ai-directors-svc, расписание сводок | ~16 ГБ (поверх `core`) | ~24 ГБ |
 | `gpu` | vLLM (chat + embeddings) | + 20 ГБ VRAM | + 35 ГБ |
-| `governance` | OpenMetadata, OpenSearch, ingestion | ~18 ГБ (поверх `core`) | ~26 ГБ |
+| `governance` | OpenMetadata + миграции схемы, OpenSearch, домены и контракты | ~18 ГБ (поверх `core`) | ~26 ГБ |
 | `ydb` | YDB local (журнал движений остатков) | +2 ГБ к `core` | +2 ГБ |
 | `mpp` | Apache Cloudberry single-node (2 сегмента) | +4 ГБ к `core` | +14 ГБ (включая сборку) |
 | `up-all` | core + stream + lake + ai + governance + ydb | **~30 ГБ** | ~60 ГБ |
@@ -158,7 +175,9 @@ make schedule-pause     # выключить
 | llm-stub (fallback) | http://localhost:4002/docs | — |
 | MLflow | http://localhost:5001 | — |
 | demand-forecast | http://localhost:8300/docs | — |
-| OpenMetadata | http://localhost:8585 | через Keycloak (`admin`) |
+| OpenMetadata | http://localhost:8585 | через Keycloak (`admin-user`) |
+| OpenMetadata admin (healthcheck) | http://localhost:8586/healthcheck | — |
+| OpenSearch | http://localhost:9201 | — (плагин безопасности выключен) |
 | YDB UI | http://localhost:8765 | — |
 | Cloudberry | `psql -h localhost -p 5435` | `gpadmin` / `cloudberry_local_pwd` |
 | Citus coordinator | `psql -h localhost -p 5432` | `bismar` / `bismar_local_pwd` |
@@ -221,6 +240,9 @@ Row-level security в Cube строится ровно по этим атриб�
 | **vLLM** | нет NVIDIA GPU (профиль `gpu` не поднят) | LiteLLM маршрутизирует алиасы `bismar-chat` и `bismar-embed` на `llm-stub` — локальный OpenAI-совместимый сервис (`ml/llm_stub`). Он **детерминированный**: отвечает по шаблонам, корректно выполняет tool calling (возвращает валидные `tool_calls` по схеме инструментов) и считает эмбеддинги по-настоящему, на CPU, через `sentence-transformers` + `intfloat/multilingual-e5-small`. То есть агентный цикл, поиск по базе знаний и Qdrant работают честно — «придуманные» в заглушке только формулировки текста ответа. Переключение на реальную модель: `LLM_BACKEND_MODE=openai` + `OPENAI_API_KEY`, либо `make up-gpu` |
 | **Прогноз спроса на другом горизонте** | модель обучена на фиксированный горизонт (`FORECAST_HORIZON_DAYS=14`) | запрос на другой горизонт пересчитывается **линейно** из дневной скорости, и ответ `/predict` содержит поле `note` с прямым предупреждением: сезонность в таком пересчёте не учтена. Выдавать результат модели, обученной на 14 дней, как прогноз на 60 без оговорки значило бы приписать ей точность, которой у неё нет |
 | **Одобренное действие агента** | в демо-домене нет подсистем закупки и биллинга, которым можно отправить команду | после одобрения человеком Temporal-активность пишет строку в `agent_action_log` и переводит предложение в `EXECUTED`. Это настоящий эффект, а не имитация: таблица входит в CDC-публикацию, поэтому одобрение проходит путь Postgres → Debezium → Kafka → Iceberg так же, как любая бизнес-таблица. Чего она **не** делает — не создаёт заказ поставщику и не меняет кредитный лимит клиента |
+| **RSA-ключи OpenMetadata** | в официальном образе лежит общеизвестная пара ключей из публичного репозитория проекта | пара генерируется при первом старте профиля (`openmetadata-keys`, `openssl genrsa` → DER) и живёт в именованном томе. Повторная генерация не делается: она инвалидировала бы уже выданные токены ботов. Ключ по умолчанию локально не атака, но это именно та деталь, которая переезжает в прод |
+| **OpenMetadata без Airflow** | каталог по умолчанию ждёт Airflow для оркестрации ingestion, а оркестратор здесь — Dagster (ADR-0001) | `PIPELINE_SERVICE_CLIENT_ENABLED=false`, сбор метаданных запускается одноразовым контейнером (`make ingest-metadata`). С включённым клиентом интерфейс показывал бы кнопку «Deploy», которая всегда падает — это хуже, чем её отсутствие |
+| **Плагин безопасности OpenSearch** | требует TLS и собственных сертификатов | выключен (`DISABLE_SECURITY_PLUGIN`). OpenSearch слушает внутреннюю docker-сеть, порт 9201 публикуется только для отладки. Прод-настройки — не в этом окружении |
 | **Citus CDC** | `citus.enable_change_data_capture` на распределённых таблицах локально требует отдельного слота на каждый шард | таблица `orders_outbox` сделана **локальной** (не распределённой) на координаторе — Debezium читает её одним слотом. Это рекомендованный паттерн для outbox и он не теряет события. Распределённые `orders`/`order_items` отдаются в CDC штатным Debezium на координаторе; детали и ограничения — в [`docs/adr/0012-citus-cdc-outbox.md`](docs/adr/0012-citus-cdc-outbox.md) |
 | **Flink → ClickHouse** | официального JDBC-коннектора для Flink 2.x нет | собственный sink на Flink Sink V2 + `clickhouse-jdbc` 0.10.0 в `flink-jobs/`. Это рабочий код, а не заглушка: батчи, retry, идемпотентность через `ReplacingMergeTree` |
 | **Dagster + Keycloak** | у Dagster OSS нет нативного OIDC | перед Dagster стоит `oauth2-proxy`, который проверяет OIDC Keycloak и пробрасывает заголовки. Сам Dagster слушает только внутреннюю сеть |
@@ -239,7 +261,7 @@ Row-level security в Cube строится ровно по этим атриб�
 | `flink-jobs/` | Kotlin + Gradle Kotlin DSL, shadow jar: `sales-aggregates`, `order-enrichment`, `stock-anomalies` |
 | `ml/` | `feature_repo` (Feast: entity `sku` и `customer`, offline store Trino, online store Valkey), `demand_forecast` (обучение с регистрацией в MLflow + FastAPI-сервинг), `indexer` (база знаний в Qdrant), `llm_stub` |
 | `data/` | `dbt` (targets clickhouse и trino), `cube`, `clickhouse` (DDL, Kafka engine, MV), `orchestration` (Dagster) |
-| `governance/` | ODCS-контракты данных, конфиги ingestion OpenMetadata |
+| `governance/` | `contracts/` — ODCS-контракты и сверки между хранилищами; `openmetadata/` — структура каталога, правила назначения доменов, конфиги ingestion |
 | `observability/` | OTel Collector, Grafana provisioning и дашборды, Loki, Tempo, VictoriaMetrics |
 | `deploy/compose/` | docker-compose с профилями, Dockerfile-ы, конфиги сервисов |
 | `deploy/k8s/` | Helm-чарты, app-of-apps Argo CD, `platform/` (прод-операторы) |

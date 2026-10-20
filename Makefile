@@ -69,9 +69,14 @@ up-gpu: check-env ## Поднять профиль gpu (vLLM, нужен NVIDIA 
 	$(COMPOSE) --profile core --profile ai --profile gpu up -d --build
 	@$(ROOT)/scripts/wait-healthy.sh gpu
 
-up-governance: check-env ## Поднять профиль governance (OpenMetadata)
+up-governance: check-env ## Поднять профиль governance (OpenMetadata, домены, контракты)
 	$(COMPOSE) --profile core --profile governance up -d --build
 	@$(ROOT)/scripts/wait-healthy.sh governance
+	@echo ""
+	@echo "Каталог поднят. Метаданные собираются отдельной командой:"
+	@echo "  make ingest-metadata   (после make seed и make dbt-build)"
+	@echo "Сбор не входит в up-governance осознанно: до наполнения данных"
+	@echo "в каталог приедет пустая схема без строк и без lineage."
 
 up-mpp: check-env ## Поднять профиль mpp (Apache Cloudberry, нужна локальная сборка)
 	@$(ROOT)/scripts/cloudberry-build.sh
@@ -108,7 +113,8 @@ rebuild-citus: check-env ## Пересобрать образ Citus (после 
 #######################################################################
 # данные
 #######################################################################
-.PHONY: migrate seed seed-glitchtip load index-knowledge break-data dbt-build
+.PHONY: migrate seed seed-glitchtip load index-knowledge break-data restore-data dbt-build
+.PHONY: check-contracts ingest-metadata
 .PHONY: feast-materialize train-forecast schedule-resume schedule-pause daily-summary
 migrate: check-env ## Накатить миграции goose на Citus
 	$(ROOT)/scripts/migrate.sh up
@@ -147,8 +153,17 @@ daily-summary: check-env ## Сформировать сводки директо
 	  --address $${TEMPORAL_ADDRESS:-temporal:7233} --namespace $${TEMPORAL_NAMESPACE:-bismar} \
 	  schedule trigger --schedule-id daily-director-summary
 
-break-data: check-env ## Испортить данные, чтобы проверить срабатывание dbt tests и алертов качества
+break-data: check-env ## Испортить данные, чтобы проверить срабатывание контрактов, dbt-тестов и алертов
 	$(ROOT)/scripts/break-data.sh
+
+restore-data: check-env ## Вернуть данные, испорченные break-data
+	$(ROOT)/scripts/break-data.sh --restore
+
+check-contracts: check-env ## Проверить контракты данных ODCS и сверки между хранилищами
+	$(COMPOSE) run --rm contracts-check
+
+ingest-metadata: check-env ## Собрать метаданные в OpenMetadata (INGEST_SOURCES="dbt trino" — точечно)
+	$(COMPOSE) run --rm openmetadata-ingest
 
 dbt-build: check-env ## dbt build по обоим targets (clickhouse, trino)
 	$(ROOT)/scripts/dbt-build.sh all

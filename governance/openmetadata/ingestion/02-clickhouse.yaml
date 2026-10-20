@@ -1,0 +1,39 @@
+# Сбор метаданных из ClickHouse (оперативные витрины, горячее окно).
+source:
+  type: clickhouse
+  serviceName: bismar-clickhouse
+  serviceConnection:
+    config:
+      type: Clickhouse
+      username: ${CLICKHOUSE_USER}
+      password: ${CLICKHOUSE_PASSWORD}
+      hostPort: clickhouse:8123
+      databaseSchema: ${CLICKHOUSE_DB_MARTS}
+      scheme: clickhouse+http
+  sourceConfig:
+    config:
+      type: DatabaseMetadata
+      schemaFilterPattern:
+        includes:
+          - "^marts$"
+          - "^raw$"
+      tableFilterPattern:
+        excludes:
+          # Таблицы движка Kafka и .inner-таблицы материализованных
+          # представлений: это механика доставки, а не данные.
+          # Сами MV в каталог попадают — они и есть преобразование.
+          - "^kafka_.*"
+          - "^\\.inner.*"
+      includeTables: true
+      includeViews: true
+      markDeletedTables: true
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}

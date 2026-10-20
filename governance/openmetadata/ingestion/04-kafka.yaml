@@ -1,0 +1,42 @@
+# Топики Kafka вместе со схемами из Schema Registry.
+#
+# Схема в каталоге — это ответ на вопрос «что лежит в топике» без
+# чтения кода продюсера. Для бизнес-событий это Protobuf, для CDC —
+# Avro (ADR-0011), и каталог показывает оба, не делая вид, что формат
+# один.
+source:
+  type: kafka
+  serviceName: bismar-kafka
+  serviceConnection:
+    config:
+      type: Kafka
+      bootstrapServers: ${KAFKA_BOOTSTRAP}
+      schemaRegistryURL: ${SCHEMA_REGISTRY_URL}
+      # Без TLS и SASL: один брокер во внутренней docker-сети.
+      # Прод-настройки лежат в deploy/k8s/platform/strimzi/.
+      securityProtocol: PLAINTEXT
+  sourceConfig:
+    config:
+      type: MessagingMetadata
+      topicFilterPattern:
+        excludes:
+          # Внутренние топики Kafka Connect и Kafka: конфиги, офсеты
+          # и статусы коннекторов — не данные компании.
+          - "^connect-.*"
+          - "^__.*"
+          - "^_schemas$"
+      # Образцы сообщений не собираем: в заказах лежат данные клиентов,
+      # а каталог доступен всем аналитикам. Схемы достаточно, чтобы
+      # понять содержимое.
+      generateSampleData: false
+      markDeletedTopics: true
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}

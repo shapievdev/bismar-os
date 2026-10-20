@@ -1,0 +1,73 @@
+# Сверки между системами.
+#
+# ЭТО НЕ КОНТРАКТ ODCS, и kind здесь другой намеренно. Контракт ODCS
+# описывает обещание одного набора данных на одном сервере; сверка
+# сравнивает ДВЕ системы между собой, и втискивать её в поле quality
+# одного из контрактов значило бы приписать обещание не тому, кто его
+# даёт.
+#
+# Зачем они нужны: в окружении две независимые цепочки считают одну
+# и ту же выручку — Flink → ClickHouse и Flink → Iceberg → dbt. Пока
+# они совпадают, цифре можно верить. Когда расходятся, верить нельзя
+# ни одной, и узнать об этом надо от проверки, а не от директора
+# на совещании.
+apiVersion: bismar/v1
+kind: CrossSystemChecks
+id: bismar-crosschecks-v1
+name: Сверки между хранилищами
+
+checks:
+  - id: revenue-clickhouse-vs-iceberg
+    description: >-
+      Выручка за прошлый полный месяц: ClickHouse против Iceberg.
+      Прошлый месяц, а не текущий, потому что текущий ещё наполняется
+      и расхождение было бы нормой.
+    left:
+      server: clickhouse
+      query: |
+        SELECT sum(revenue_minor)
+        FROM marts.fct_sales_daily
+        WHERE order_date >= toStartOfMonth(today() - interval 1 month)
+          AND order_date <  toStartOfMonth(today())
+    right:
+      server: trino
+      query: |
+        SELECT coalesce(sum(revenue_minor), 0)
+        FROM iceberg.gold.gld_sales_monthly
+        WHERE period_month = date_trunc('month', current_date - interval '1' month)
+    # Допуск нулевой: это одни и те же заказы, просуммированные
+    # в копейках. Любое расхождение — потерянные или удвоенные
+    # события, а не погрешность округления.
+    tolerancePercent: 0
+
+  - id: orders-citus-vs-clickhouse
+    description: >-
+      Число заказов за последние 30 дней: операционная БД против
+      витрины. Проверяет, что CDC не потерял и не удвоил события.
+    left:
+      server: postgres
+      query: |
+        SELECT count(*) FROM orders
+        WHERE created_at >= now() - interval '30 days'
+          AND NOT is_deleted
+          AND status IN ('CONFIRMED', 'SHIPPED')
+    right:
+      server: clickhouse
+      query: |
+        SELECT sum(orders_count)
+        FROM marts.fct_sales_daily
+        WHERE order_date >= today() - 30
+    # Допуск 1 %: витрина обновляется с задержкой в секунды, и заказ,
+    # созданный между двумя запросами, попадёт только в один из них.
+    tolerancePercent: 1
+
+  - id: stock-citus-vs-clickhouse
+    description: >-
+      Суммарный доступный остаток: источник против витрины остатков.
+    left:
+      server: postgres
+      query: SELECT coalesce(sum(quantity - reserved), 0) FROM stock
+    right:
+      server: clickhouse
+      query: SELECT coalesce(sum(available), 0) FROM marts.fct_stock_current FINAL
+    tolerancePercent: 1

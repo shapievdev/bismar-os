@@ -1,0 +1,41 @@
+# Lineage и описания моделей из артефактов dbt.
+#
+# Это главный источник графа: manifest.json знает, какая модель
+# из какой собрана, а catalog.json — какие колонки получились.
+# Без dbt lineage пришлось бы разбирать SQL витрин парсером, и
+# точность упала бы с «точно» до «обычно».
+#
+# Запускается ПОСЛЕ ingestion ClickHouse и Trino: dbt-артефакты
+# привязываются к уже существующим в каталоге таблицам. Иначе
+# привязывать не к чему и граф остаётся пустым.
+source:
+  type: dbt
+  serviceName: bismar-clickhouse
+  sourceConfig:
+    config:
+      type: DBT
+      dbtConfigSource:
+        dbtConfigType: local
+        dbtManifestFilePath: /dbt/target/manifest.json
+        dbtCatalogFilePath: /dbt/target/catalog.json
+        dbtRunResultsFilePath: /dbt/target/run_results.json
+      # Описания моделей из dbt перетирают описания, собранные
+      # из базы: в dbt они написаны человеком и объясняют смысл,
+      # а в базе — это в лучшем случае COMMENT.
+      dbtUpdateDescriptions: true
+      dbtUpdateOwners: true
+      # Тесты dbt попадают в каталог как test cases: тогда «качество
+      # данных» в OpenMetadata показывает те же 57 тестов, которые
+      # гоняет CI, а не второй независимый набор проверок.
+      includeTags: true
+      searchAcrossDatabases: true
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}

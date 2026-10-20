@@ -1,0 +1,83 @@
+# Правила назначения домена, владельца и критичности.
+#
+# Правила проверяются СВЕРХУ ВНИЗ, первое совпадение выигрывает.
+# Поэтому точные правила идут раньше общих: иначе `.*` в конце
+# забрал бы всё и домены оказались бы одинаковыми.
+#
+# Паттерн — регулярное выражение по FQN сущности, например
+# `bismar-clickhouse.default.marts.fct_sales_daily`.
+
+rules:
+  # ---------------------------------------------------------------- коммерция
+  - pattern: '\.(orders|order_items|customers|sales_plan)$'
+    domain: commerce
+    owner: commerce-team
+    tags:
+      - BismarCriticality.Critical
+      - BismarSensitivity.PersonalData
+
+  - pattern: '\.(fct_sales_daily|dim_customer|stg_orders|stg_order_items|stg_customers|slv_orders|slv_order_items)$'
+    domain: commerce
+    owner: data-platform
+    tags:
+      - BismarCriticality.Critical
+
+  - pattern: '\.(gld_sales_monthly|gld_sales_yoy|gld_seasonality|gld_customer_features_daily|stg_sales_plan)$'
+    domain: commerce
+    owner: data-platform
+    tags:
+      - BismarCriticality.Important
+
+  # ---------------------------------------------------------------- логистика
+  - pattern: '\.(stock|stock_movements|agent_action_log)$'
+    domain: logistics
+    owner: logistics-team
+    tags:
+      - BismarCriticality.Critical
+
+  - pattern: '\.(fct_stock_current|stg_stock|gld_sku_features_daily)$'
+    domain: logistics
+    owner: data-platform
+    tags:
+      - BismarCriticality.Critical
+
+  - pattern: '\.(dim_product|stg_products|slv_products|products)$'
+    domain: logistics
+    owner: logistics-team
+    tags:
+      - BismarCriticality.Important
+
+  # ----------------------------------------------------------------- финансы
+  # План и его выполнение — финансовый контур: выручка принадлежит
+  # коммерции, а соответствие плану оценивают финансы.
+  - pattern: '\.fct_plan_execution$'
+    domain: finance
+    owner: finance-team
+    tags:
+      - BismarCriticality.Important
+      - BismarSensitivity.CommercialTerms
+
+  # --------------------------------------------------- технический слой
+  # Bronze и сырые события: у технического слоя бизнес-владельца быть
+  # не может, иначе за него не отвечает никто.
+  - pattern: '\.(cdc_events|raw\..*|kafka_.*)$'
+    domain: logistics
+    owner: data-platform
+    tags:
+      - BismarCriticality.Supporting
+
+  - pattern: '\.(agent_proposals|agent_daily_summary)$'
+    domain: commerce
+    owner: data-platform
+    tags:
+      - BismarCriticality.Supporting
+
+  # Общее правило для остального bronze/silver. Намеренно НЕ `.*`:
+  # таблица, не попавшая ни в одно правило, должна остаться видимой
+  # в выводе скрипта как «без владельца», а не получить владельца
+  # по умолчанию.
+  - pattern: '^bismar-iceberg\.iceberg\.(bronze|silver)\.'
+    domain: logistics
+    owner: data-platform
+    tags:
+      - BismarCriticality.Supporting

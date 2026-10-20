@@ -1,0 +1,252 @@
+# Контракт данных на заказы. Формат — ODCS (Open Data Contract
+# Standard) v3.0.2, Bitol / Linux Foundation AI & Data.
+#
+# Зачем контракт отдельно от dbt-тестов: dbt проверяет витрину, которую
+# сам же и построил. Контракт описывает обещание ИСТОЧНИКА тем, кто его
+# читает — Flink-джобам, Debezium, витринам, агентам. Нарушение
+# контракта в источнике ломает всех потребителей сразу, и узнать об этом
+# нужно до, а не после пересборки витрин.
+#
+# Проверяется scripts/check_contracts.py (make check-contracts) и в CI.
+apiVersion: v3.0.2
+kind: DataContract
+id: bismar-orders-v1
+name: Заказы B2B
+version: 1.0.0
+status: active
+
+domain: commerce
+tenant: bismar
+dataProduct: orders
+
+description:
+  purpose: >-
+    Заказы клиентов — источник выручки и основа всех продуктовых витрин.
+    Контракт фиксирует то, на что полагаются потребители: уникальность
+    заказа, неотрицательность сумм, согласованность суммы заказа
+    с позициями и наличие менеджера у каждого заказа.
+  usage: >-
+    Читают: Debezium (CDC в Kafka), Flink (обогащение и агрегаты),
+    ClickHouse (витрина fct_sales_daily), Iceberg bronze, ИИ-директора
+    через Cube.
+  limitations: >-
+    Строки с is_deleted = true остаются в таблице: CDC уже доставил их
+    потребителям, и физическое удаление сделало бы историю
+    невосстановимой. Потребители обязаны фильтровать.
+
+servers:
+  - server: citus-local
+    type: postgres
+    format: sql
+    host: citus-coordinator
+    port: 5432
+    database: bismar
+    schema: public
+
+schema:
+  - name: orders
+    physicalName: orders
+    physicalType: table
+    logicalType: object
+    description: Заголовок заказа. Распределённая таблица Citus по customer_id.
+    properties:
+      - name: order_id
+        logicalType: string
+        physicalType: text
+        required: true
+        unique: true
+        description: Идентификатор заказа, формат ORD-<uuid>.
+        quality:
+          - type: sql
+            description: >-
+              Дубль идентификатора заказа. Проверяется запросом, а не
+              библиотечным правилом: все правила в репозитории
+              исполняются одним движком, и «правило, которое нечем
+              проверить» здесь невозможно.
+            query: |
+              SELECT count(*) FROM (
+                  SELECT order_id FROM orders
+                  GROUP BY order_id HAVING count(*) > 1
+              ) t
+            mustBe: 0
+            dimension: uniqueness
+
+      - name: customer_id
+        logicalType: string
+        physicalType: text
+        required: true
+        description: >-
+          Ключ распределения Citus. Он же — часть первичного ключа:
+          распределённая таблица не может иметь PK без ключа шардирования.
+
+      - name: manager_id
+        logicalType: string
+        physicalType: text
+        required: true
+        description: >-
+          Ответственный менеджер. Обязателен, потому что на нём держится
+          row-level security: заказ без менеджера не увидит никто, кроме
+          директора, и он молча выпадет из отчётов менеджеров.
+
+      - name: region
+        logicalType: string
+        physicalType: text
+        required: true
+        description: Регион клиента. Используется в RLS директоров.
+
+      - name: status
+        logicalType: string
+        physicalType: text
+        required: true
+        description: Статус заказа.
+        quality:
+          - type: sql
+            description: Статус должен быть из согласованного перечня.
+            query: |
+              SELECT count(*) FROM orders
+              WHERE status NOT IN ('NEW', 'RESERVED', 'AWAITING_APPROVAL',
+                                   'CONFIRMED', 'SHIPPED', 'CANCELLED')
+            mustBe: 0
+            dimension: validity
+
+      - name: total_minor
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        description: >-
+          Сумма заказа в копейках. Целое, а не numeric: деньги в double —
+          источник расхождений на копейку, которые потом ищут днями.
+        quality:
+          - type: sql
+            description: Отрицательная сумма заказа невозможна.
+            query: SELECT count(*) FROM orders WHERE total_minor < 0
+            mustBe: 0
+            dimension: validity
+
+      - name: created_at
+        logicalType: date
+        physicalType: timestamptz
+        required: true
+        description: Момент создания. Основа партиционирования витрин.
+        quality:
+          - type: sql
+            description: Заказ из будущего — ошибка учёта или часового пояса.
+            query: |
+              SELECT count(*) FROM orders
+              WHERE created_at > now() + interval '1 hour'
+            mustBe: 0
+            dimension: validity
+
+      - name: is_deleted
+        logicalType: boolean
+        physicalType: boolean
+        required: true
+        description: Логическое удаление. Физически строка остаётся.
+
+  - name: order_items
+    physicalName: order_items
+    physicalType: table
+    logicalType: object
+    description: Позиции заказа. Со-размещены с orders по customer_id.
+    properties:
+      - name: order_id
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: line_no
+        logicalType: integer
+        physicalType: integer
+        required: true
+      - name: sku
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: quantity
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        quality:
+          - type: sql
+            description: Нулевое или отрицательное количество в позиции.
+            query: SELECT count(*) FROM order_items WHERE quantity <= 0
+            mustBe: 0
+            dimension: validity
+      - name: price_minor
+        logicalType: integer
+        physicalType: bigint
+        required: true
+      - name: cost_minor
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        description: >-
+          Себестоимость на момент продажи, а не из справочника: иначе
+          переоценка товара задним числом меняла бы маржу закрытых сделок.
+
+quality:
+  - type: sql
+    description: >-
+      Сумма заказа равна сумме позиций. Главная проверка контракта:
+      расхождение здесь означает, что выручка в витрине и выручка
+      в операционной системе — разные числа, и спор о цифре
+      неразрешим.
+    query: |
+      SELECT count(*) FROM (
+          SELECT o.order_id,
+                 o.total_minor,
+                 sum(i.quantity * i.price_minor) AS items_total
+          FROM orders o
+          JOIN order_items i
+            ON i.order_id = o.order_id AND i.customer_id = o.customer_id
+          WHERE NOT o.is_deleted AND NOT i.is_deleted
+          GROUP BY o.order_id, o.total_minor
+      ) t
+      WHERE t.total_minor <> t.items_total
+    mustBe: 0
+    dimension: consistency
+
+  - type: sql
+    description: Заказ без позиций — незавершённая запись.
+    query: |
+      SELECT count(*) FROM orders o
+      WHERE NOT o.is_deleted
+        AND NOT EXISTS (
+            SELECT 1 FROM order_items i
+            WHERE i.order_id = o.order_id AND i.customer_id = o.customer_id
+        )
+    mustBe: 0
+    dimension: completeness
+
+  - type: sql
+    description: >-
+      Позиция ссылается на существующий товар. Citus не даёт FK между
+      распределённой и reference-таблицей во всех случаях, поэтому
+      целостность проверяется контрактом.
+    query: |
+      SELECT count(*) FROM order_items i
+      LEFT JOIN products p ON p.sku = i.sku
+      WHERE p.sku IS NULL
+    mustBe: 0
+    dimension: consistency
+
+support:
+  - channel: data-platform
+    tool: other
+    scope: interactive
+    url: https://bismar.pro/internal/data-platform
+
+team:
+  - username: commerce-team
+    role: owner
+    dateIn: '2026-10-20'
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: m
+    element: orders.created_at
+  - property: latency
+    value: 5
+    unit: s
+    element: orders.created_at
+    driver: operational

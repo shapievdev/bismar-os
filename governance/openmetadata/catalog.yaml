@@ -1,0 +1,112 @@
+# Структура каталога: домены, команды, классификации.
+#
+# Этот файл — источник истины. `bootstrap.py` приводит каталог
+# в соответствие с ним, а не наоборот: домен, созданный руками
+# в интерфейсе, исчезнет при следующем запуске окружения и никто
+# не поймёт почему.
+#
+# Домены совпадают с зонами ответственности ИИ-директоров
+# (services/ai-directors-svc/internal/directors.go). Это не совпадение:
+# если домен данных и ответственность человека расходятся, вопрос
+# «кто отвечает за эту цифру» остаётся без ответа.
+
+domains:
+  - name: commerce
+    displayName: Коммерция
+    description: >-
+      Продажи, заказы, клиенты, выполнение плана. Владелец — коммерческий
+      директор. Источники: таблицы orders, order_items, customers,
+      sales_plan в Citus; витрины marts.fct_sales_daily,
+      marts.fct_plan_execution в ClickHouse; gold.gld_sales_monthly
+      и gold.gld_sales_yoy в Iceberg.
+    domainType: Aggregate
+
+  - name: logistics
+    displayName: Логистика
+    description: >-
+      Остатки, склады, движения, оборачиваемость, аномалии. Владелец —
+      директор логистики. Источники: stock и журнал движений;
+      marts.fct_stock_current; признаки gold.gld_sku_features_daily.
+    domainType: Aggregate
+
+  - name: finance
+    displayName: Финансы
+    description: >-
+      Маржа, себестоимость, дебиторская задолженность, кредитные лимиты.
+      Владелец — финансовый директор. Данные пересекаются с коммерцией
+      по заказам, но ответственность разная: выручка — к коммерции,
+      маржинальность — к финансам.
+    domainType: Aggregate
+
+teams:
+  - name: data-platform
+    displayName: Платформа данных
+    description: >-
+      Отвечает за конвейеры, витрины и контракты. Владелец всех объектов
+      bronze- и silver-слоя: у технического слоя не может быть
+      бизнес-владельца, иначе за него не отвечает никто.
+    teamType: Group
+
+  - name: commerce-team
+    displayName: Коммерческая служба
+    description: Менеджеры по продажам и коммерческий директор.
+    teamType: Group
+
+  - name: logistics-team
+    displayName: Служба логистики
+    description: Склад и директор логистики.
+    teamType: Group
+
+  - name: finance-team
+    displayName: Финансовая служба
+    description: Финансовый директор и аналитики.
+    teamType: Group
+
+classifications:
+  - name: BismarCriticality
+    displayName: Критичность
+    description: >-
+      Насколько быстро поломка объекта становится проблемой для бизнеса.
+      Нужна, чтобы алерт по качеству данных можно было приоритизировать:
+      без неё все 19 витрин одинаково важны, то есть не важна ни одна.
+    mutuallyExclusive: true
+    tags:
+      - name: Critical
+        displayName: Критичный
+        description: >-
+          Поломка видна клиенту или блокирует продажи в тот же день.
+          Пример: таблица orders, витрина fct_sales_daily.
+      - name: Important
+        displayName: Важный
+        description: >-
+          Поломка искажает отчётность и решения, но не блокирует
+          операции. Пример: gold.gld_sales_yoy, план продаж.
+      - name: Supporting
+        displayName: Вспомогательный
+        description: >-
+          Технический или производный объект, восстанавливается
+          пересборкой. Пример: bronze.cdc_events, staging-модели.
+
+  - name: BismarSensitivity
+    displayName: Чувствительность
+    description: >-
+      Что именно в объекте нельзя показывать всем. Разделено с ролевой
+      моделью осознанно: роль отвечает на вопрос «кто видит строку»,
+      а тег — на вопрос «почему эту колонку нельзя отдать наружу».
+    mutuallyExclusive: false
+    tags:
+      - name: PersonalData
+        displayName: Персональные данные
+        description: >-
+          Контакты и имена сотрудников клиента. Не выгружается
+          в маркетплейсы и не попадает в сообщения LLM-шлюза.
+      - name: CommercialTerms
+        displayName: Коммерческие условия
+        description: >-
+          Себестоимость, скидки, кредитные лимиты. Менеджер видит
+          условия только своих клиентов — это обеспечивается RLS
+          в Cube и в сервисах, а тег показывает, где это требование
+          вообще применимо.
+      - name: Internal
+        displayName: Внутреннее
+        description: Без ограничений внутри компании.

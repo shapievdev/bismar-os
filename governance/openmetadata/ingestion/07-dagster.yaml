@@ -1,0 +1,34 @@
+# Оркестрация: ассеты и запуски Dagster.
+#
+# Зачем в каталоге: lineage из dbt показывает, ЧТО из чего собрано,
+# а Dagster — КОГДА это собиралось и чем закончилось. Вопрос
+# «витрина устарела или сборка упала» без второго не отвечается.
+#
+# Dagster, а не Airflow (ADR-0001). У OpenMetadata есть отдельный
+# коннектор для Dagster, поэтому отказ от Airflow не стоит нам
+# оркестрации в каталоге.
+source:
+  type: dagster
+  serviceName: bismar-dagster
+  serviceConnection:
+    config:
+      type: Dagster
+      # GraphQL-эндпоинт самого Dagster, в обход oauth2-proxy:
+      # прокси проверяет OIDC для людей, а ingestion ходит
+      # по внутренней сети.
+      host: ${DAGSTER_URL}
+  sourceConfig:
+    config:
+      type: PipelineMetadata
+      includeLineage: true
+      markDeletedPipelines: true
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}

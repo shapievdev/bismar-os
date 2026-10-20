@@ -1,0 +1,50 @@
+# Сбор метаданных из Citus (операционные таблицы).
+#
+# Это корень lineage: всё остальное — витрины, признаки, модели —
+# производные от этих таблиц. Без них граф начинается с середины
+# и на вопрос «откуда взялась выручка» отвечает «из ClickHouse».
+source:
+  type: postgres
+  serviceName: bismar-citus
+  serviceConnection:
+    config:
+      type: Postgres
+      username: ${POSTGRES_USER}
+      authType:
+        password: ${POSTGRES_PASSWORD}
+      hostPort: ${PG_HOST}:5432
+      database: ${POSTGRES_DB}
+      # Служебные БД компонентов (temporal, keycloak, mlflow…) живут
+      # на том же инстансе, но в каталоге им не место: это чужая
+      # внутренняя схема, которая только засоряет поиск.
+      ingestAllDatabases: false
+  sourceConfig:
+    config:
+      type: DatabaseMetadata
+      schemaFilterPattern:
+        includes:
+          - "^public$"
+      tableFilterPattern:
+        excludes:
+          # Служебные таблицы goose и Citus: версия миграции
+          # в каталоге данных не нужна.
+          - "^goose_db_version$"
+          - "^pg_dist_.*"
+      # Описания колонок берутся из COMMENT в Postgres, если они есть.
+      includeTables: true
+      includeViews: true
+      # Теги по именам колонок не назначаем автоматически: угаданный
+      # тег «персональные данные» хуже отсутствующего — на него
+      # начинают полагаться.
+      includeTags: false
+      markDeletedTables: true
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}

@@ -20,6 +20,7 @@ COPY ml/ /app/ml/
 # Скрипты рендеринга и материализации лежат рядом с кодом: один образ
 # обслуживает сервинг, обучение и материализацию признаков.
 COPY scripts/feast-render.sh scripts/feast-materialize.sh /app/scripts/
+COPY scripts/check_contracts.py /app/scripts/
 RUN chmod +x /app/scripts/*.sh
 ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
 

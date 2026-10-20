@@ -1,0 +1,189 @@
+# Контракт данных на остатки.
+#
+# Ключевое обещание здесь — неотрицательность доступного остатка.
+# Именно его ломает `make break-data`, и именно оно связывает три
+# независимые проверки: контракт на источнике, dbt-тест на витрине
+# и Flink-джобу аномалий в потоке. Все три должны увидеть одно и то же
+# нарушение — иначе «качество данных» означает три разных вещи.
+apiVersion: v3.0.2
+kind: DataContract
+id: bismar-stock-v1
+name: Остатки на складах
+version: 1.0.0
+status: active
+
+domain: logistics
+tenant: bismar
+dataProduct: stock
+
+description:
+  purpose: >-
+    Текущие остатки по паре (склад, артикул) и журнал движений.
+    На них опираются резервирование в заказе, витрина остатков,
+    прогноз исчерпания и предложения директора логистики.
+  usage: >-
+    Читают: stock-svc (резервирование), Debezium, Flink (аномалии),
+    ClickHouse (fct_stock_current), Feast (признаки артикула).
+  limitations: >-
+    Остаток обновляется транзакцией резервирования, поэтому между
+    reserved и фактической отгрузкой есть окно: reserved показывает
+    обязательства, а не физическое отсутствие товара.
+
+servers:
+  - server: citus-local
+    type: postgres
+    format: sql
+    host: citus-coordinator
+    port: 5432
+    database: bismar
+    schema: public
+
+schema:
+  - name: stock
+    physicalName: stock
+    physicalType: table
+    logicalType: object
+    description: Остатки. Распределённая таблица Citus по warehouse_id.
+    properties:
+      - name: warehouse_id
+        logicalType: string
+        physicalType: text
+        required: true
+        description: Ключ распределения.
+      - name: sku
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: quantity
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        description: Физический остаток.
+        quality:
+          - type: sql
+            description: >-
+              Отрицательный физический остаток — ВСЕГДА ошибка учёта,
+              а не задача закупки. Это же правило записано в регламенте
+              реакции на аномалии и в системном промпте директора
+              логистики: предлагать закупку по такой позиции нельзя
+              до выяснения причины.
+            query: SELECT count(*) FROM stock WHERE quantity < 0
+            mustBe: 0
+            dimension: validity
+      - name: reserved
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        description: Зарезервировано под подтверждённые заказы.
+        quality:
+          - type: sql
+            description: Отрицательный резерв.
+            query: SELECT count(*) FROM stock WHERE reserved < 0
+            mustBe: 0
+            dimension: validity
+      - name: updated_at
+        logicalType: date
+        physicalType: timestamptz
+        required: true
+
+  - name: stock_movements
+    physicalName: stock_movements
+    physicalType: table
+    logicalType: object
+    description: >-
+      Журнал движений. В профиле ydb тот же журнал пишется в YDB через
+      один интерфейс (services/pkg/ledger) — контракт описывает
+      логическую модель, а не конкретное хранилище.
+    properties:
+      - name: movement_id
+        logicalType: string
+        physicalType: text
+        required: true
+        unique: true
+      - name: warehouse_id
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: sku
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: delta
+        logicalType: integer
+        physicalType: bigint
+        required: true
+        description: >-
+          Знаковое изменение. Ноль недопустим: движение, которое ничего
+          не изменило, — это запись без события.
+        quality:
+          - type: sql
+            description: Движение с нулевой дельтой.
+            query: SELECT count(*) FROM stock_movements WHERE delta = 0
+            mustBe: 0
+            dimension: validity
+      - name: reason
+        logicalType: string
+        physicalType: text
+        required: true
+      - name: occurred_at
+        logicalType: date
+        physicalType: timestamptz
+        required: true
+
+quality:
+  - type: sql
+    description: >-
+      Доступный остаток (quantity - reserved) не может быть
+      отрицательным. Зарезервировано больше, чем есть на складе,
+      означает, что два заказа претендуют на один товар, и один
+      из клиентов узнает об этом при отгрузке.
+    query: SELECT count(*) FROM stock WHERE quantity - reserved < 0
+    mustBe: 0
+    dimension: consistency
+
+  - type: sql
+    description: Остаток по артикулу, которого нет в справочнике.
+    query: |
+      SELECT count(*) FROM stock s
+      LEFT JOIN products p ON p.sku = s.sku
+      WHERE p.sku IS NULL
+    mustBe: 0
+    dimension: consistency
+
+  - type: sql
+    description: >-
+      Остаток должен существовать для каждой пары (склад, артикул)
+      из справочника — иначе резервирование падает на отсутствующей
+      строке, а не на нехватке товара, и сообщение об ошибке
+      получается непонятным.
+    query: |
+      SELECT count(*) FROM (
+          SELECT w.warehouse_id, p.sku
+          FROM warehouses w CROSS JOIN products p
+          EXCEPT
+          SELECT warehouse_id, sku FROM stock
+      ) t
+    mustBe: 0
+    dimension: completeness
+
+support:
+  - channel: data-platform
+    tool: other
+    scope: interactive
+    url: https://bismar.pro/internal/data-platform
+
+team:
+  - username: logistics-team
+    role: owner
+    dateIn: '2026-10-20'
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: m
+    element: stock.updated_at
+  - property: latency
+    value: 5
+    unit: s
+    element: stock.updated_at
+    driver: operational

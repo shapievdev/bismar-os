@@ -1,0 +1,36 @@
+# Сбор метаданных из Trino — то есть из Iceberg через REST-каталог
+# Lakekeeper.
+#
+# Через Trino, а не напрямую из Iceberg: Trino видит ровно то, что
+# видят dbt и аналитики, включая права. Прямое чтение каталога
+# показало бы таблицы, до которых пользователю нет доступа.
+source:
+  type: trino
+  serviceName: bismar-iceberg
+  serviceConnection:
+    config:
+      type: Trino
+      username: ${TRINO_USER}
+      hostPort: trino:8080
+      catalog: iceberg
+  sourceConfig:
+    config:
+      type: DatabaseMetadata
+      schemaFilterPattern:
+        includes:
+          - "^bronze$"
+          - "^silver$"
+          - "^gold$"
+      includeTables: true
+      includeViews: true
+      markDeletedTables: true
+sink:
+  type: metadata-rest
+  config: {}
+workflowConfig:
+  loggerLevel: INFO
+  openMetadataServerConfig:
+    hostPort: ${OPENMETADATA_URL}
+    authProvider: openmetadata
+    securityConfig:
+      jwtToken: ${OM_BOT_TOKEN}
