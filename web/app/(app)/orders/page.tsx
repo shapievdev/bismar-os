@@ -1,3 +1,5 @@
+import { OrdersTable } from '@/components/OrdersTable';
+import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { connectRpc, formatMoney, ApiError } from '@/lib/api';
 import { canApproveOrders } from '@/lib/roles';
@@ -32,17 +34,9 @@ interface ListOrdersResponse {
   pageInfo?: { nextCursor?: string; hasMore?: boolean };
 }
 
-const STATUS_LABELS: Record<string, { text: string; cls: string }> = {
-  ORDER_STATUS_NEW: { text: 'новый', cls: '' },
-  ORDER_STATUS_RESERVED: { text: 'остаток зарезервирован', cls: '' },
-  ORDER_STATUS_AWAITING_APPROVAL: { text: 'ждёт одобрения', cls: 'warn' },
-  ORDER_STATUS_CONFIRMED: { text: 'подтверждён', cls: 'ok' },
-  ORDER_STATUS_SHIPPED: { text: 'отгружен', cls: 'ok' },
-  ORDER_STATUS_CANCELLED: { text: 'отменён', cls: 'err' },
-};
-
 export default async function OrdersPage() {
   const session = await auth();
+  if (!session) redirect('/');
   const roles = (session as unknown as { roles?: string[] }).roles;
   const mayApprove = canApproveOrders(roles);
 
@@ -68,7 +62,8 @@ export default async function OrdersPage() {
 
   return (
     <>
-      <h2>Заказы</h2>
+      <div className="page-heading"><div><div className="eyebrow">КОММЕРЦИЯ</div><h1>Заказы под контролем<span className="accent-dot">.</span></h1><p>Клиенты, статусы и согласования — в одном рабочем списке</p></div><span className="period-label">До 100 доступных заказов</span></div>
+      <div className="cards summary-cards"><div className="card"><span className="label">Загружено заказов</span><span className="value">{error ? '—' : orders.length}</span></div><div className="card"><span className="label">Ждут согласования</span><span className="value">{error ? '—' : awaiting.length}</span></div><div className="card"><span className="label">Сумма в текущем списке</span><span className="value">{error ? '—' : formatMoney(orders.reduce((sum, order) => sum + Number(order.total?.amountMinor ?? 0), 0))}</span></div></div>
 
       {error && <div className="error-box">{error}</div>}
 
@@ -105,48 +100,8 @@ export default async function OrdersPage() {
         </>
       )}
 
-      <h3>Все доступные заказы</h3>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Заказ</th>
-              <th>Клиент</th>
-              <th>Менеджер</th>
-              <th>Регион</th>
-              <th>Склад</th>
-              <th>Статус</th>
-              <th className="num">Сумма</th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.length === 0 && !error && (
-              <tr>
-                <td colSpan={7} className="muted">
-                  Заказов нет. Создайте их через make seed или make load.
-                </td>
-              </tr>
-            )}
-            {orders.map((o) => {
-              const st = STATUS_LABELS[o.status ?? ''] ?? {
-                text: o.status ?? '—',
-                cls: '',
-              };
-              return (
-                <tr key={o.orderId}>
-                  <td><code>{o.orderId}</code></td>
-                  <td>{o.customerId}</td>
-                  <td>{o.managerId}</td>
-                  <td>{o.region}</td>
-                  <td>{o.warehouseId}</td>
-                  <td><span className={`badge ${st.cls}`}>{st.text}</span></td>
-                  <td className="num">{formatMoney(o.total?.amountMinor)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <div className="section-title"><h2>Все заказы</h2><span className="muted">В пределах ваших прав доступа</span></div>
+      <OrdersTable orders={orders} unavailable={Boolean(error)} />
     </>
   );
 }

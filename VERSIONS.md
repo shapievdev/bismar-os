@@ -16,13 +16,14 @@ quay.io API, Maven Central (`repo1.maven.org`), Confluent Maven (`packages.confl
 |---|---|---|---|---|
 | Go | 1.26.2 | `golang:1.26.2-alpine` | ✅ | 2026-10-19 |
 | Node.js | 24.22.0 (LTS Krypton) | `node:24.22.0-alpine` | ✅ | 2026-10-19 |
+| Node.js (локальный fallback для `make start`) | 24.13.0 | [npm](https://www.npmjs.com/package/node/v/24.13.0), `npm view node@24.13.0 version` | ✅ | 2026-11-24 |
 | Python | 3.12 | `python:3.12-slim-bookworm` | ✅ | 2026-10-19 |
 | JDK | 21 (сборка), байткод под 17 | `gradle:9.8.1-jdk21-noble` | ✅ | 2026-10-19 |
 | Gradle | 9.8.1 | `gradle:9.8.1-jdk21-noble` | ✅ | 2026-10-19 |
 | Kotlin | 2.4.21 | Gradle plugin | — | 2026-10-19 |
 | buf | 1.74.0 | `bufbuild/buf` | ✅ | 2026-10-19 |
 | goose | 3.29.0 | Go module | ✅ | 2026-10-19 |
-| Next.js | 16.4.2 | npm | ✅ | 2026-10-19 |
+| Next.js | 16.4.6 | [GitHub release](https://github.com/vercel/next.js/releases/tag/v16.4.6), npm | ✅ | 2026-11-24 |
 | React | 19.3.1 | npm | ✅ | 2026-10-19 |
 | TypeScript | **6.0.3** | npm | ✅ | 2026-10-19 |
 | ESLint | 10.13.0 | npm | ✅ | 2026-10-19 |

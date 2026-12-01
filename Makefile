@@ -5,6 +5,11 @@ SHELL := /usr/bin/env bash
 .SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
 
+.PHONY: start
+start: ## Запустить веб-демо одной командой без Docker (остановка: Ctrl+C)
+	@command -v node >/dev/null || { echo "ОШИБКА: установите Node.js 22+ и npm"; exit 1; }
+	@node scripts/demo/start.mjs
+
 ROOT        := $(shell cd "$(dir $(lastword $(MAKEFILE_LIST)))" && pwd)
 COMPOSE_DIR := $(ROOT)/deploy/compose
 COMPOSE     := docker compose --project-directory $(COMPOSE_DIR) -f $(COMPOSE_DIR)/docker-compose.yml
@@ -28,6 +33,7 @@ help: ## Показать список целей
 	@echo "  BISMAR AI OS — локальное окружение"
 	@echo ""
 	@echo "  Быстрый старт:"
+	@echo "    make start   (веб-демо без Docker)"
 	@echo "    cp .env.example .env && make up-core && make seed && make smoke-core"
 	@echo ""
 	@grep -hE '^[a-zA-Z0-9_%-]+:.*?## .*$$' $(MAKEFILE_LIST) \

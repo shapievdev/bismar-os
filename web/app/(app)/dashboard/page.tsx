@@ -1,3 +1,6 @@
+import Link from 'next/link';
+import { Icon } from '@/components/Icon';
+import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { cubeQuery, formatMoney, formatNumber, ApiError } from '@/lib/api';
 import { ROLE, hasAnyRole, primaryRole, ROLE_TITLES } from '@/lib/roles';
@@ -40,6 +43,7 @@ interface TopRow {
 
 export default async function DashboardPage() {
   const session = await auth();
+  if (!session) redirect('/');
   const s = session as unknown as { roles?: string[] };
   const role = primaryRole(s.roles);
 
@@ -98,113 +102,48 @@ export default async function DashboardPage() {
     ROLE.ADMIN, ROLE.CEO, ROLE.LOGISTICS_DIRECTOR, ROLE.WAREHOUSE, ROLE.ANALYST,
   ]);
 
+  const money = (value: number | undefined) => error || value === undefined ? '—' : formatMoney(value * 100);
+  const number = (value: number | undefined) => error || value === undefined ? '—' : formatNumber(value);
+  const execution = plan['plan_execution.execution_percent'];
+  const progress = Math.min(100, Math.max(0, execution ?? 0));
+  const maxRevenue = Math.max(1, ...top.map(row => row['sales.revenue'] ?? 0));
+
   return (
     <>
-      <h2>Сводка · {ROLE_TITLES[role] ?? role}</h2>
-
-      {error && (
-        <div className="error-box">
-          {error}
-          <code>
-            Проверьте: make up-core завершился, make seed выполнен,
-            dbt собрал витрины (make dbt-build).
-          </code>
-        </div>
-      )}
-
-      <h3>Продажи за 30 дней</h3>
-      <div className="cards">
-        <div className="card">
-          <div className="label">Выручка</div>
-          <div className="value">{formatMoney((sales['sales.revenue'] ?? 0) * 100)}</div>
-          <div className="hint">подтверждённые и отгруженные заказы</div>
-        </div>
-        <div className="card">
-          <div className="label">Заказов</div>
-          <div className="value">{formatNumber(sales['sales.orders_count'])}</div>
-        </div>
-        <div className="card">
-          <div className="label">Средний чек</div>
-          <div className="value">
-            {formatMoney((sales['sales.average_order_value'] ?? 0) * 100)}
-          </div>
-        </div>
-        {showMargin && (
-          <div className="card">
-            <div className="label">Маржа</div>
-            <div className="value">{formatMoney((sales['sales.margin'] ?? 0) * 100)}</div>
-            <div className="hint">
-              маржинальность {(sales['sales.margin_percent'] ?? 0).toFixed(1)} %
-            </div>
-          </div>
-        )}
+      <div className="page-heading">
+        <div><div className="eyebrow">ОБЗОР БИЗНЕСА</div><h1>Всё важное. В одном месте<span className="accent-dot">.</span></h1><p>{ROLE_TITLES[role] ?? role} · Продажи, план и операционные показатели</p></div>
+        <span className="period-label"><Icon name="clock" size={16} /> Продажи за 30 дней</span>
       </div>
-
-      <h3>Выполнение плана, текущий месяц</h3>
-      <div className="cards">
-        <div className="card">
-          <div className="label">План</div>
-          <div className="value">{formatMoney((plan['plan_execution.plan'] ?? 0) * 100)}</div>
-        </div>
-        <div className="card">
-          <div className="label">Факт</div>
-          <div className="value">{formatMoney((plan['plan_execution.fact'] ?? 0) * 100)}</div>
-        </div>
-        <div className="card">
-          <div className="label">Выполнение</div>
-          <div className="value">
-            {(plan['plan_execution.execution_percent'] ?? 0).toFixed(1)} %
+      {error && <div className="error-box" role="alert">{error}<p>Не удалось получить показатели. Попробуйте обновить страницу позже.</p></div>}
+      <div className="dashboard-grid">
+        <section className="panel sales-panel">
+          <div className="panel-heading"><div><span className="eyebrow">КОММЕРЦИЯ</span><h2>Продажи в фокусе</h2></div><Link className="icon-button" href="/orders" aria-label="Перейти к заказам"><Icon name="arrow" /></Link></div>
+          <div className="headline-metric"><span className="metric-caption">Выручка</span><strong>{money(sales['sales.revenue'])}</strong><span className="muted">Подтверждённые и отгруженные заказы</span></div>
+          <div className="sales-secondary"><div><span className="metric-caption">Заказов</span><strong>{number(sales['sales.orders_count'])}</strong></div><div><span className="metric-caption">Средний чек</span><strong>{money(sales['sales.average_order_value'])}</strong></div>{showMargin && <div><span className="metric-caption">Маржа</span><strong>{money(sales['sales.margin'])}</strong></div>}</div>
+          <div className="category-chart"><div className="section-caption"><span>Распределение выручки</span><span>По категориям</span></div>
+            {top.length === 0 ? <div className="empty-state compact">Нет данных по категориям за выбранный период.</div> : top.map(row => <div className="category-row" key={row['sales.category']}><div><span>{row['sales.category']}</span><strong>{money(row['sales.revenue'])}</strong></div><div className="strip-track" role="img" aria-label={`${row['sales.category']}: ${money(row['sales.revenue'])}`}><span style={{ width: `${Math.max(0, (row['sales.revenue'] ?? 0) / maxRevenue * 100)}%` }} /></div></div>)}
           </div>
-          <div className="hint">региональный уровень плана</div>
-        </div>
+        </section>
+        <section className="panel assistant-panel">
+          <div className="panel-heading"><span className="assistant-symbol"><Icon name="chat" size={24} /></span><span className="small-tag">AI · ПОМОЩНИК</span></div>
+          <div><h2>От цифр —<br />к решениям.</h2><p>Обсудите продажи, найдите причину отклонения или проверьте регламент с AI-директором.</p></div>
+          <div className="assistant-topics"><Link href="/chat">Что влияет на выручку?<Icon name="arrow" size={16} /></Link><Link href="/chat">Какие товары заканчиваются?<Icon name="arrow" size={16} /></Link></div>
+          <Link href="/chat" className="button primary">Открыть диалог <Icon name="arrow" size={16} /></Link>
+          <span className="assistant-footnote">Изменения — только после вашего одобрения</span>
+        </section>
+        <section className="panel plan-panel">
+          <div className="panel-heading"><div><span className="eyebrow">ТЕКУЩИЙ МЕСЯЦ</span><h2>Выполнение плана</h2></div><Icon name="dashboard" /></div>
+          <div className="plan-layout"><div className="plan-gauge" role="img" aria-label={`Выполнение плана: ${execution === undefined || error ? 'нет данных' : execution.toFixed(1) + '%'}`}>
+            <svg viewBox="0 0 200 120" aria-hidden="true"><defs><linearGradient id="plan-gradient"><stop stopColor="var(--lavender)" /><stop offset="1" stopColor="var(--sand)" /></linearGradient></defs><path className="gauge-track" d="M20 104a80 80 0 0 1 160 0" pathLength="100" /><path className="gauge-value" d="M20 104a80 80 0 0 1 160 0" pathLength="100" strokeDasharray={`${error ? 0 : progress} 100`} /></svg>
+            <div><strong>{execution === undefined || error ? '—' : execution.toFixed(1) + '%'}</strong><span>региональный план</span></div>
+          </div><div className="plan-details"><div><span>План</span><strong>{money(plan['plan_execution.plan'])}</strong></div><div><span>Факт</span><strong>{money(plan['plan_execution.fact'])}</strong></div></div></div>
+        </section>
+        <section className="panel operations-panel"><div className="panel-heading"><div><span className="eyebrow">{showStock ? 'ЛОГИСТИКА' : 'РАБОЧИЙ ПРОЦЕСС'}</span><h2>{showStock ? 'На складе' : 'Следующий шаг'}</h2></div><Icon name={showStock ? 'stock' : 'orders'} /></div>
+          {showStock ? <><div className="operations-value">{money(stock['stock.stock_value'])}</div><p className="muted">Стоимость текущих остатков</p><div className="stock-bottom"><span className="stock-symbol"><Icon name="stock" size={32} /></span><div><strong>{number(stock['stock.sku_count'])}</strong><span>позиций в наличии</span></div></div></> : <><p className="muted">Все доступные заказы и их статусы — в едином рабочем списке.</p><Link className="button secondary" href="/orders">Перейти к заказам<Icon name="arrow" size={16} /></Link></>}
+        </section>
       </div>
-
-      {showStock && (
-        <>
-          <h3>Остатки</h3>
-          <div className="cards">
-            <div className="card">
-              <div className="label">Стоимость остатков</div>
-              <div className="value">{formatMoney((stock['stock.stock_value'] ?? 0) * 100)}</div>
-            </div>
-            <div className="card">
-              <div className="label">Позиций в наличии</div>
-              <div className="value">{formatNumber(stock['stock.sku_count'])}</div>
-            </div>
-          </div>
-        </>
-      )}
-
-      <h3>Категории по выручке</h3>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Категория</th>
-              <th className="num">Выручка</th>
-              {showMargin && <th className="num">Маржинальность</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {top.length === 0 && (
-              <tr>
-                <td colSpan={showMargin ? 3 : 2} className="muted">
-                  Нет данных. Выполните make seed и make dbt-build.
-                </td>
-              </tr>
-            )}
-            {top.map((r) => (
-              <tr key={r['sales.category'] ?? 'n/a'}>
-                <td>{r['sales.category']}</td>
-                <td className="num">{formatMoney((r['sales.revenue'] ?? 0) * 100)}</td>
-                {showMargin && (
-                  <td className="num">{(r['sales.margin_percent'] ?? 0).toFixed(1)} %</td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <div className="section-title"><div><span className="eyebrow">СТРУКТУРА ПРОДАЖ</span><h2>Категории в деталях</h2></div><span className="muted">За последние 30 дней</span></div>
+      <div className="table-wrap"><table><thead><tr><th>Категория</th><th className="num">Выручка</th>{showMargin && <th className="num">Маржинальность</th>}</tr></thead><tbody>{top.length === 0 && <tr><td colSpan={showMargin ? 3 : 2} className="empty-cell">Показателей пока нет</td></tr>}{top.map(row => <tr key={row['sales.category']}><td><span className="table-category-dot" />{row['sales.category']}</td><td className="num">{money(row['sales.revenue'])}</td>{showMargin && <td className="num">{row['sales.margin_percent'] === undefined ? '—' : row['sales.margin_percent'].toFixed(1) + ' %'}</td>}</tr>)}</tbody></table></div>
     </>
   );
 }

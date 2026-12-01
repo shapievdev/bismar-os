@@ -41,6 +41,8 @@ export function ProposalDecision({ proposalId }: { proposalId: string }) {
     <div>
       <input
         type="text"
+        aria-label="Комментарий к решению"
+        disabled={pending}
         value={comment}
         placeholder="Комментарий (обязателен при отказе)"
         onChange={(e) => setComment(e.target.value)}

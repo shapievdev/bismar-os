@@ -1,3 +1,6 @@
+import Link from 'next/link';
+import { Icon } from '@/components/Icon';
+import { redirect } from 'next/navigation';
 import { auth } from '@/auth';
 import { listProposals, type Proposal } from '@/app/actions';
 import { canDecideProposals } from '@/lib/roles';
@@ -51,12 +54,12 @@ function ProposalCard({ proposal, mayDecide }: { proposal: Proposal; mayDecide: 
   const payload = formatPayload(proposal.payloadJson);
 
   return (
-    <div className="card" style={{ marginBottom: 16 }}>
+    <div className="card proposal-card">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <strong>{proposal.title}</strong>
         <span className={`badge ${status.cls}`}>{status.text}</span>
       </div>
-      <div className="muted" style={{ margin: '6px 0 10px' }}>
+      <div className="proposal-meta">
         {DIRECTOR_LABELS[proposal.director] ?? proposal.director}
         {' · '}
         {ACTION_LABELS[proposal.actionType] ?? proposal.actionType}
@@ -94,6 +97,7 @@ function ProposalCard({ proposal, mayDecide }: { proposal: Proposal; mayDecide: 
 
 export default async function ProposalsPage() {
   const session = await auth();
+  if (!session) redirect('/');
   const roles = (session as unknown as { roles?: string[] }).roles;
   const mayDecide = canDecideProposals(roles);
 
@@ -108,22 +112,14 @@ export default async function ProposalsPage() {
 
   return (
     <>
-      <h2>Предложения ИИ-директоров</h2>
-      <p className="muted" style={{ maxWidth: 820, marginBottom: 20 }}>
-        Агент не выполняет изменяющие действия сам. Он создаёт предложение,
-        которое ждёт решения человека в Temporal-workflow до трёх суток.
-        Выполняет одобренное действие тот же workflow — поэтому решение
-        переживает перезапуск сервиса.
-      </p>
-
+      <div className="page-heading"><div><div className="eyebrow">ЦЕНТР РЕШЕНИЙ</div><h1>Идея AI. Решение за вами<span className="accent-dot">.</span></h1><p>Предложения директоров и история согласований</p></div><Link href="/chat" className="button primary">Обсудить с AI<Icon name="arrow" size={16} /></Link></div>
+      <div className="cards summary-cards"><div className="card"><span className="label">Ждут вашего решения</span><span className="value">{pending.ok ? pending.proposals.length : '—'}</span></div><div className="card"><span className="label">Решены в загруженной истории</span><span className="value">{history.ok ? decided.length : '—'}</span></div><div className="card"><span className="label">Контроль изменений</span><span className="value" style={{ fontSize: 19 }}>Всегда у человека</span></div></div>
       {!pending.ok && <div className="error-box">{pending.message}</div>}
 
+      {!history.ok && <div className="error-box" role="alert">{history.message}</div>}
       <h3>Ждут решения ({pending.proposals.length})</h3>
       {pending.proposals.length === 0 && pending.ok && (
-        <p className="muted" style={{ marginBottom: 24 }}>
-          Предложений нет. Попросите директора в разделе «AI-директор»
-          предложить действие — например, пополнить остаток.
-        </p>
+        <div className="empty-state"><Icon name="check" size={28} /><h3>Всё спокойно. Новых предложений нет.</h3><p>Попросите AI-директора разобрать ситуацию и предложить действие. Оно появится здесь для вашего согласования.</p><Link className="button secondary" href="/chat">Перейти к AI-директору<Icon name="arrow" size={16} /></Link></div>
       )}
       {pending.proposals.map((p) => (
         <ProposalCard key={p.proposalId} proposal={p} mayDecide={mayDecide} />

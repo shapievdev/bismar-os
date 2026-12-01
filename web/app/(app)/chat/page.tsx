@@ -1,23 +1,8 @@
 import { DirectorChat } from '@/components/DirectorChat';
 
-/**
- * Чат с AI-директором.
- *
- * До этапа 5 (профиль ai) ai-directors-svc не поднят, и страница честно
- * сообщает об этом вместо того, чтобы показывать пустое поле ввода:
- * «интерфейс есть, ответов нет» — худший вид заглушки.
- */
 export default function ChatPage() {
-  return (
-    <>
-      <h2>AI-директор</h2>
-      <p className="muted" style={{ maxWidth: 820, marginBottom: 20 }}>
-        Директор отвечает цифрами из Cube и ссылается на регламенты из базы
-        знаний. Изменяющие действия он не выполняет сам: предложение приходит
-        карточкой «Одобрить / Отклонить», а выполняет его Temporal-workflow
-        после вашего решения.
-      </p>
-      <DirectorChat />
-    </>
-  );
+  return <>
+    <div className="page-heading"><div><div className="eyebrow">ИНТЕЛЛЕКТУАЛЬНЫЙ ПОМОЩНИК</div><h1>Давайте разберёмся<span className="accent-dot">.</span></h1><p>Три директора. Общие данные. Ваш следующий шаг.</p></div><span className="period-label">AI-директор</span></div>
+    <div className="chat-layout"><DirectorChat /><aside className="chat-guide"><h3>Больше контекста.<br />Точнее решение.</h3><div className="guide-item"><strong>01 / Бизнес в цифрах</strong><p>Укажите период, регион или категорию, чтобы получить предметный ответ.</p></div><div className="guide-item"><strong>02 / Проверенные источники</strong><p>Если сервис вернёт метрики и регламенты, они появятся рядом с ответом.</p></div><div className="guide-item"><strong>03 / Решение принимает человек</strong><p>AI может подготовить предложение. Для изменения данных нужно ваше одобрение.</p></div></aside></div>
+  </>;
 }

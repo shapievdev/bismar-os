@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from './Icon';
 import { useState, useTransition } from 'react';
 import { askDirector, type AskResult } from '@/app/actions';
 
@@ -43,8 +44,10 @@ export function DirectorChat() {
 
   return (
     <div className="chat">
-      <div className="row">
+      <div className="chat-header"><span className="small-tag">BISMAR / AI</span>
         <select
+          aria-label="Выберите директора"
+          disabled={pending}
           value={director}
           onChange={(e) => {
             setDirector(e.target.value);
@@ -52,14 +55,6 @@ export function DirectorChat() {
             // системный промпт и свой набор инструментов.
             setConversationId('');
             setTurns([]);
-          }}
-          style={{
-            font: 'inherit',
-            padding: '6px 10px',
-            background: 'var(--surface-2)',
-            color: 'var(--text)',
-            border: '1px solid var(--border)',
-            borderRadius: 8,
           }}
         >
           {DIRECTORS.map((d) => (
@@ -71,24 +66,15 @@ export function DirectorChat() {
       </div>
 
       {turns.length === 0 && (
-        <div className="msg">
-          <div className="muted" style={{ marginBottom: 8 }}>Примеры вопросов:</div>
-          {EXAMPLES.map((ex) => (
-            <div key={ex} style={{ marginBottom: 6 }}>
-              <button type="button" onClick={() => send(ex)} disabled={pending}>
-                {ex}
-              </button>
-            </div>
-          ))}
-        </div>
+        <div className="chat-intro"><span className="assistant-symbol"><Icon name="chat" size={24} /></span><h2 style={{ marginTop: 24 }}>С чего начнём?</h2><p>Задайте свой вопрос или выберите один из примеров.</p><div className="example-list">{EXAMPLES.map(example => <button key={example} type="button" onClick={() => send(example)} disabled={pending}>{example}<Icon name="arrow" size={16} /></button>)}</div></div>
       )}
 
       {turns.map((turn, i) => (
         <div key={i}>
           <div className="msg user">
-            <strong>Вы:</strong> {turn.question}
+            <span className="message-label">ВЫ</span>{turn.question}
           </div>
-          <div className="msg">
+          <div className="msg"><span className="message-label">{DIRECTORS.find(item => item.value === director)?.label}</span>
             {turn.result.ok ? (
               <>
                 <div style={{ whiteSpace: 'pre-wrap' }}>{turn.result.answer}</div>
@@ -116,12 +102,6 @@ export function DirectorChat() {
                   </div>
                 )}
 
-                {turn.result.model && (
-                  <div className="refs">
-                    модель {turn.result.model}, токенов: вход{' '}
-                    {turn.result.inputTokens ?? 0}, выход {turn.result.outputTokens ?? 0}
-                  </div>
-                )}
               </>
             ) : (
               <div className="badge err">{turn.result.message}</div>
@@ -130,30 +110,23 @@ export function DirectorChat() {
         </div>
       ))}
 
+      {pending && <div className="pending-message" role="status">Директор готовит ответ…</div>}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           send(question);
         }}
-        className="row"
+        className="chat-composer"
       >
         <input
+          aria-label="Вопрос AI-директору"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           placeholder="Задайте вопрос директору…"
           disabled={pending}
-          style={{
-            flex: 1,
-            font: 'inherit',
-            padding: '8px 12px',
-            background: 'var(--surface)',
-            color: 'var(--text)',
-            border: '1px solid var(--border)',
-            borderRadius: 8,
-          }}
         />
         <button className="primary" type="submit" disabled={pending || !question.trim()}>
-          {pending ? 'Думает…' : 'Спросить'}
+          {pending ? 'Думает…' : 'Спросить'}<Icon name="send" size={16} />
         </button>
       </form>
     </div>
